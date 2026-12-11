@@ -1,5 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 
-    <style name="Theme.KotlinComposeMinimal" parent="android:Theme.Material.Light.NoActionBar" />
+    <style name="Theme.ExitPlan" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@drawable/splash_background</item>
+        <item name="android:colorBackground">@color/exyt_bg</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+        <item name="android:statusBarColor">@color/exyt_bg</item>
+        <item name="android:navigationBarColor">@color/exyt_bg</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
 </resources>

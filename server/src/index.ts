@@ -1,0 +1,19 @@
+import { app } from './app.ts';
+import { runWatcherTick } from './domain/watcher.ts';
+import { withFetchContext } from './lib/http.ts';
+import { sendFcmAlert } from './services/fcm.ts';
+
+export { PlanStorage } from './storage/plan-storage.ts';
+
+export default {
+  fetch(request, env, ctx) {
+    return app.fetch(request, { store: env.PLANS.getByName('exit-plan') }, ctx);
+  },
+  async scheduled(controller, env) {
+    const store = env.PLANS.getByName('exit-plan');
+    await withFetchContext(() => runWatcherTick(store, {
+      sendPushFn: sendFcmAlert,
+      nowMs: controller.scheduledTime,
+    }));
+  },
+} satisfies ExportedHandler<Env>;

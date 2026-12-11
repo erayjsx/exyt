@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Matches the platform splash screen branding margin. -->
+    <dimen name="splash_branding_bottom">60dp</dimen>
+</resources>

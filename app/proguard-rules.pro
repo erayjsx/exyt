@@ -1,21 +1,21 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
-#
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# Keep Solana Mobile / Seeker Connect / MWA classes resolved reflectively at runtime
+-keep class com.solana.mobilewalletadapter.** { *; }
+-keep class com.solanamobile.** { *; }
+-keep class com.funkatronics.** { *; }
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
-
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
-
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# Keep kotlinx.serialization generated serializers and models
+-keepattributes *Annotation*, InnerClasses
+-dontnote kotlinx.serialization.AnnotationsKt
+-keepclassmembers class kotlinx.serialization.json.** {
+    *** Companion;
+}
+-keepclasseswithmembers class kotlinx.serialization.json.** {
+    kotlinx.serialization.KSerializer serializer(...);
+}
+-keep,includedescriptorclasses class app.exitplan.mobile.**$$serializer { *; }
+-keepclassmembers class app.exitplan.mobile.** {
+    *** Companion;
+}
+-keepclasseswithmembers class app.exitplan.mobile.** {
+    kotlinx.serialization.KSerializer serializer(...);
+}

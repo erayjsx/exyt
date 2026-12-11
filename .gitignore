@@ -15,3 +15,14 @@
 .externalNativeBuild
 .cxx
 local.properties
+.env
+server/.env
+server/.dev.vars*
+!server/.dev.vars.example
+server/.wrangler/
+server/data/
+node_modules/
+app/google-services.json
+firepit-log.txt
+signing.properties
+keystore.properties
