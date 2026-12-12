@@ -39,16 +39,18 @@ data class ExitLadderSlice(
     val pct: Int,
     val exitCostPct: Double,
     val proceedsUsd: Double,
+    val proceedsUsdc: Double = proceedsUsd,
+    val quoteAvailable: Boolean = true,
 )
 
 data class TokenSecurityInfo(
-    val mintAuthorityActive: Boolean,
-    val freezeAuthorityActive: Boolean,
-    val isHoneypot: Boolean,
-    val gtScore: Int,
+    val mintAuthorityActive: Boolean?,
+    val freezeAuthorityActive: Boolean?,
+    val isHoneypot: Boolean?,
+    val gtScore: Int?,
 ) {
     val isRisky: Boolean
-        get() = mintAuthorityActive || freezeAuthorityActive || isHoneypot || gtScore < 55
+        get() = mintAuthorityActive == true || freezeAuthorityActive == true || isHoneypot == true || (gtScore != null && gtScore < 55)
 }
 
 data class TokenPosition(
@@ -72,9 +74,11 @@ data class TokenPosition(
     val top10HoldersPct: Double,
     val security: TokenSecurityInfo,
     val ladder: List<ExitLadderSlice>,
-    val exitCostHistory24h: List<Double>,
+    val history: List<CostPoint> = emptyList(),
     val hasActiveAlert: Boolean = false,
 ) {
+    val hasQuote: Boolean get() = ladder.any { it.pct == 100 && it.quoteAvailable }
+
     fun rawAmountForPct(pct: Int): String {
         val total = rawBalance.toBigIntegerOrNull() ?: BigInteger.ZERO
         if (total <= BigInteger.ZERO) return "0"
@@ -129,7 +133,6 @@ object SampleExitPlanData {
                 ExitLadderSlice(50, 7.8, 585.88),
                 ExitLadderSlice(100, 12.4, 1113.29),
             ),
-            exitCostHistory24h = listOf(4.8, 5.1, 5.0, 5.4, 6.2, 6.0, 6.9, 7.5, 8.3, 9.6, 11.2, 12.4),
             hasActiveAlert = true,
         ),
         TokenPosition(
@@ -163,7 +166,6 @@ object SampleExitPlanData {
                 ExitLadderSlice(50, 4.3, 1812.03),
                 ExitLadderSlice(100, 7.1, 3518.03),
             ),
-            exitCostHistory24h = listOf(4.2, 4.5, 4.8, 4.7, 5.3, 5.9, 6.1, 6.4, 6.8, 6.6, 6.9, 7.1),
             hasActiveAlert = false,
         ),
         TokenPosition(
@@ -197,7 +199,6 @@ object SampleExitPlanData {
                 ExitLadderSlice(50, 0.7, 91.00),
                 ExitLadderSlice(100, 1.2, 181.08),
             ),
-            exitCostHistory24h = listOf(1.4, 1.3, 1.5, 1.3, 1.2, 1.1, 1.2, 1.3, 1.2, 1.1, 1.2, 1.2),
             hasActiveAlert = false,
         ),
     )

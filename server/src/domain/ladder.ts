@@ -60,13 +60,12 @@ export async function buildExitLadder({
   slices = DEFAULT_SLICES,
   getOrderFn = getJupiterOrder,
 }: LadderInput) {
-  const uiTotal = rawToUiAmount(rawBalance, decimals);
   const results = await Promise.all(
     slices.map(async (pct) => {
       const amount = sliceRawAmount(rawBalance, pct);
-      const refUsd = uiTotal * (pct / 100) * coinGeckoPriceUsd;
-      if (amount === '0') {
-        return { pct, rawAmount: '0', proceedsUsd: 0, referenceUsd: round2(refUsd), exitCostPct: 0, quoteAvailable: false };
+      const refUsd = rawToUiAmount(amount, decimals) * coinGeckoPriceUsd;
+      if (amount === '0' || !Number.isFinite(refUsd) || refUsd <= 0 || usdcPriceUsd <= 0) {
+        return { pct, rawAmount: amount, proceedsUsd: 0, referenceUsd: round2(refUsd), exitCostPct: null, quoteAvailable: false };
       }
       try {
         const order = await getOrderFn({
@@ -77,12 +76,14 @@ export async function buildExitLadder({
         });
         const outRaw = order?.outAmount ?? order?.outputAmount ?? '0';
         const outUsdc = rawToUiAmount(outRaw, USDC_DECIMALS);
+        if (!Number.isFinite(outUsdc) || outUsdc <= 0) throw new Error('No sell route');
         const proceedsUsd = outUsdc * usdcPriceUsd;
         const exitCostPct = computeExitCostPct(refUsd, proceedsUsd);
         return {
           pct,
           rawAmount: amount,
           proceedsUsd: round2(proceedsUsd),
+          proceedsUsdc: outUsdc,
           referenceUsd: round2(refUsd),
           exitCostPct,
           quoteAvailable: outUsdc > 0,

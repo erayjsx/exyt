@@ -5,24 +5,21 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.painterResource
@@ -41,7 +38,6 @@ import app.exitplan.mobile.ui.components.LineIcon
 import app.exitplan.mobile.ui.components.PoweredByFooter
 import app.exitplan.mobile.ui.theme.ExitPlanColors
 import app.exitplan.mobile.ui.theme.ExitPlanTheme
-import app.exitplan.mobile.ui.theme.RubikFontFamily
 
 // The 288 dp system splash icon has 15% insets on both sides.
 private val StartupLogoSize = 201.6.dp
@@ -53,12 +49,11 @@ fun OnboardingScreen(
     onExploreDemo: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    BoxWithConstraints(
+    Box(
         modifier = modifier
             .fillMaxSize()
             .background(ExitPlanColors.Background),
     ) {
-        val logoCenter = maxHeight / 2 - WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
         AnimatedAuraBackdrop(modifier = Modifier.fillMaxSize())
 
         Column(
@@ -69,14 +64,14 @@ fun OnboardingScreen(
                 .padding(horizontal = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            BoxWithConstraints(
+            Box(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
+                contentAlignment = BiasAlignment(0f, 0.2f),
             ) {
-                val top = (logoCenter - StartupLogoSize / 2)
-                    .coerceIn(0.dp, (maxHeight - StartupLogoSize).coerceAtLeast(0.dp))
-                StartupLogo(
-                    showName = true,
-                    modifier = Modifier.align(Alignment.TopCenter).offset(y = top),
+                Image(
+                    painter = painterResource(R.drawable.exyt_mark),
+                    contentDescription = stringResource(R.string.app_name),
+                    modifier = Modifier.size(width = 64.dp, height = 58.dp),
                 )
             }
 
@@ -150,7 +145,7 @@ fun SessionRestoreSplash(modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun StartupLogo(modifier: Modifier = Modifier, showName: Boolean = false) {
+private fun StartupLogo(modifier: Modifier = Modifier) {
     val legacySplash = Build.VERSION.SDK_INT < Build.VERSION_CODES.S
     val name = stringResource(R.string.app_name)
     Box(
@@ -159,21 +154,10 @@ private fun StartupLogo(modifier: Modifier = Modifier, showName: Boolean = false
     ) {
         Image(
             painter = painterResource(if (legacySplash) R.drawable.exyt_mark else R.drawable.ic_launcher_foreground),
-            contentDescription = if (showName) null else name,
+            contentDescription = name,
             modifier = if (legacySplash) Modifier.size(width = 62.dp, height = 56.dp)
                 else Modifier.fillMaxSize(),
         )
-        if (showName) {
-            Text(
-                text = name,
-                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
-                color = ExitPlanColors.TextPrimary,
-                fontFamily = RubikFontFamily,
-                fontWeight = FontWeight.Bold,
-                fontSize = 26.sp,
-                lineHeight = 32.sp,
-            )
-        }
     }
 }
 

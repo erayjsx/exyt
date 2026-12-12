@@ -1,20 +1,13 @@
 package app.exitplan.mobile.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -52,8 +45,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -170,25 +161,24 @@ fun ExytToastHost(
             ) { -it - 40 } + fadeOut(tween(160)),
         ) {
             val shown = remember(toast?.id) { toast } ?: return@AnimatedVisibility
-            val shape = RoundedCornerShape(18.dp)
+            val shape = RoundedCornerShape(16.dp)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .shadow(14.dp, shape, ambientColor = Color.Black, spotColor = Color.Black)
+                    .shadow(16.dp, shape, ambientColor = Color.Black, spotColor = Color.Black)
                     .clip(shape)
-                    .background(Color(0xF2232632))
-                    .border(1.dp, shown.tone.foreground.copy(alpha = 0.30f), shape)
+                    .background(Color(0xF5252836))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
                         onClick = { controller.dismiss() },
                     )
-                    .padding(horizontal = 14.dp, vertical = 12.dp)
+                    .padding(horizontal = 16.dp, vertical = 13.dp)
                     .semantics { liveRegion = LiveRegionMode.Polite },
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                FeedbackIcon(shown.icon, shown.tone, size = 32.dp)
+                Glyph(shown.icon, shown.tone.foreground, Modifier.size(19.dp), strokeWidth = 2.1f)
                 Column(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -235,13 +225,13 @@ fun FeedbackCard(
 ) {
     SurfaceCard(modifier) {
         Row(
-            modifier = Modifier.padding(14.dp).semantics { liveRegion = LiveRegionMode.Polite },
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 13.dp).semantics { liveRegion = LiveRegionMode.Polite },
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            FeedbackIcon(icon, tone)
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(title, color = ExitPlanColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            Glyph(icon, tone.foreground, Modifier.size(18.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(title, color = ExitPlanColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 Text(message, color = ExitPlanColors.TextSecondary, fontSize = 12.sp, lineHeight = 17.sp)
             }
         }
@@ -261,113 +251,94 @@ fun FullScreenStateView(
     secondaryLabel: String? = null,
     onSecondaryClick: (() -> Unit)? = null,
 ) {
-    val pulse by rememberInfiniteTransition(label = "state_aura").animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1800, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "pulse",
-    )
+    val medallionBg = when {
+        isLoading -> ExitPlanColors.Surface
+        tone == FeedbackTone.Info -> ExitPlanColors.SurfaceElevated
+        else -> tone.foreground
+    }
+    val medallionGlyphTint = when {
+        isLoading -> tone.foreground
+        tone == FeedbackTone.Info -> ExitPlanColors.SoftButtonText
+        tone == FeedbackTone.Error -> Color.White
+        else -> ExitPlanColors.Background
+    }
 
-    Box(
+    Column(
         modifier = modifier
             .fillMaxSize()
-            .background(ExitPlanColors.Background),
+            .background(ExitPlanColors.Background)
+            .navigationBarsPadding()
+            .padding(horizontal = 24.dp, vertical = 20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        tone.foreground.copy(alpha = 0.14f + 0.04f * pulse),
-                        Color.Transparent,
-                    ),
-                    center = Offset(size.width * 0.5f, size.height * 0.34f),
-                    radius = size.width * 0.68f,
-                ),
-                radius = size.width * 0.68f,
-                center = Offset(size.width * 0.5f, size.height * 0.34f),
-            )
-        }
+        Spacer(Modifier.weight(0.85f))
 
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .navigationBarsPadding()
-                .padding(horizontal = 24.dp, vertical = 20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+        Box(
+            modifier = Modifier.size(76.dp),
+            contentAlignment = Alignment.Center,
         ) {
-            Spacer(Modifier.weight(0.85f))
-
+            if (isLoading) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(76.dp),
+                    color = ExitPlanColors.Primary,
+                    trackColor = ExitPlanColors.SoftButtonBg,
+                    strokeWidth = 3.dp,
+                )
+            }
             Box(
-                modifier = Modifier.size(84.dp),
+                modifier = Modifier
+                    .size(58.dp)
+                    .clip(CircleShape)
+                    .background(medallionBg),
                 contentAlignment = Alignment.Center,
             ) {
-                if (isLoading) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(84.dp),
-                        color = tone.foreground,
-                        trackColor = tone.background,
-                        strokeWidth = 3.dp,
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .size(66.dp)
-                        .clip(CircleShape)
-                        .background(tone.background)
-                        .border(1.dp, tone.foreground.copy(alpha = 0.25f), CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Glyph(icon, tone.foreground, Modifier.size(28.dp))
-                }
+                Glyph(icon, medallionGlyphTint, Modifier.size(26.dp), strokeWidth = 2.1f)
             }
+        }
 
-            Spacer(Modifier.height(22.dp))
+        Spacer(Modifier.height(22.dp))
 
-            Text(
-                text = title,
-                color = ExitPlanColors.TextPrimary,
-                fontSize = 22.sp,
-                lineHeight = 28.sp,
-                fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center,
-            )
+        Text(
+            text = title,
+            color = ExitPlanColors.TextPrimary,
+            fontSize = 22.sp,
+            lineHeight = 28.sp,
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center,
+        )
 
-            Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(8.dp))
 
-            Text(
-                text = message,
-                color = ExitPlanColors.TextSecondary,
-                fontSize = 14.sp,
-                lineHeight = 20.sp,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(horizontal = 8.dp),
-            )
+        Text(
+            text = message,
+            color = ExitPlanColors.TextSecondary,
+            fontSize = 14.sp,
+            lineHeight = 20.sp,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(horizontal = 8.dp),
+        )
 
-            Spacer(Modifier.weight(1.15f))
+        Spacer(Modifier.weight(1.15f))
 
-            if (primaryLabel != null && onPrimaryClick != null) {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
+        if (primaryLabel != null && onPrimaryClick != null) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                ExitPlanButton(
+                    label = primaryLabel,
+                    variant = ExitPlanButtonVariant.Primary,
+                    fullWidth = true,
+                    uppercase = true,
+                    onClick = onPrimaryClick,
+                )
+                if (secondaryLabel != null && onSecondaryClick != null) {
                     ExitPlanButton(
-                        label = primaryLabel,
-                        variant = ExitPlanButtonVariant.Primary,
+                        label = secondaryLabel,
+                        variant = ExitPlanButtonVariant.Secondary,
                         fullWidth = true,
-                        uppercase = true,
-                        onClick = onPrimaryClick,
+                        onClick = onSecondaryClick,
                     )
-                    if (secondaryLabel != null && onSecondaryClick != null) {
-                        ExitPlanButton(
-                            label = secondaryLabel,
-                            variant = ExitPlanButtonVariant.Secondary,
-                            fullWidth = true,
-                            onClick = onSecondaryClick,
-                        )
-                    }
                 }
             }
         }
@@ -406,13 +377,21 @@ fun FeedbackSheetCenterHeading(
     ) {
         Box(
             modifier = Modifier
-                .size(56.dp)
+                .size(52.dp)
                 .clip(CircleShape)
-                .background(tone.background)
-                .border(1.dp, tone.foreground.copy(alpha = 0.25f), CircleShape),
+                .background(if (tone == FeedbackTone.Info) ExitPlanColors.SoftButtonBg else tone.foreground),
             contentAlignment = Alignment.Center,
         ) {
-            Glyph(icon, tone.foreground, Modifier.size(26.dp))
+            Glyph(
+                icon = icon,
+                tint = when (tone) {
+                    FeedbackTone.Info -> ExitPlanColors.SoftButtonText
+                    FeedbackTone.Error -> Color.White
+                    else -> ExitPlanColors.Background
+                },
+                modifier = Modifier.size(24.dp),
+                strokeWidth = 2.1f,
+            )
         }
         Text(
             text = title,

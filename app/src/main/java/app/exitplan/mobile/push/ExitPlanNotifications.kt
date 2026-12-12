@@ -55,6 +55,7 @@ object ExitPlanNotifications {
         title: String,
         detail: String,
         openSell: Boolean = true,
+        demo: Boolean = false,
     ): Boolean {
         ensureChannel(context)
         if (!hasPermission(context)) return false
@@ -70,6 +71,7 @@ object ExitPlanNotifications {
         }
 
         val launchIntent = Intent(Intent.ACTION_VIEW, deepLinkUri, context, MainActivity::class.java).apply {
+            putExtra("demoPreview", demo)
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
 
@@ -83,9 +85,9 @@ object ExitPlanNotifications {
 
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_launcher_exyt_fg)
-            .setContentTitle(title)
-            .setContentText(detail)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(detail))
+            .setContentTitle(if (demo) "Demo · $title" else title)
+            .setContentText("$detail · CoinGecko API")
+            .setStyle(NotificationCompat.BigTextStyle().bigText("$detail · CoinGecko API"))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)

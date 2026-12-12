@@ -1,7 +1,6 @@
 package app.exitplan.mobile.ui.plan
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,7 +26,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
@@ -54,7 +52,6 @@ import app.exitplan.mobile.ui.model.TakeProfitStep
 import app.exitplan.mobile.ui.model.TokenPosition
 import app.exitplan.mobile.ui.model.TriggerMode
 import app.exitplan.mobile.ui.theme.ExitPlanColors
-import app.exitplan.mobile.ui.theme.ExitPlanShapes
 import app.exitplan.mobile.ui.theme.ExitPlanTheme
 import java.util.Locale
 
@@ -66,11 +63,16 @@ private val defaultSellSlicePresets = listOf(10, 25, 50, 100)
 fun PlanScreen(
     position: TokenPosition,
     existingPlan: ExitPlanConfig?,
+    isDemo: Boolean = false,
     onSave: (ExitPlanConfig) -> Unit,
     onDelete: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     isWriting: Boolean = false,
     writeError: String? = null,
+    hasUnlimitedPlans: Boolean = true,
+    armedPlansCount: Int = 0,
+    maxPlansFree: Int = 2,
+    minSkrForPro: Int = 100,
 ) {
     val view = LocalView.current
     val seed = existingPlan ?: ExitPlanConfig(mint = position.mint)
@@ -83,7 +85,8 @@ fun PlanScreen(
     var defaultSellPct by remember(seed) { mutableIntStateOf(seed.defaultSellPct) }
     var showRemovePlan by remember(position.mint) { mutableStateOf(false) }
 
-    val costTriggeredNow = position.exitCost100Pct >= maxExitCostPct
+    val incomplete = !position.hasQuote || !position.liquidityChange6hPct.isFinite() || (whaleAlertEnabled && !position.top10HoldersPct.isFinite())
+    val costTriggeredNow = position.hasQuote && position.exitCost100Pct >= maxExitCostPct
     val liqTriggeredNow = position.liquidityChange6hPct <= -liquidityDropPct
     val whaleTriggeredNow = whaleAlertEnabled && position.top10HoldersPct >= 40.0
     val activeReasons = buildList {
@@ -103,7 +106,7 @@ fun PlanScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 18.dp, vertical = 10.dp),
         ) {
-            SurfaceCard(modifier = Modifier.padding(bottom = 12.dp)) {
+            SurfaceCard(modifier = Modifier.padding(bottom = 18.dp)) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -119,7 +122,11 @@ fun PlanScreen(
                             fontWeight = FontWeight.SemiBold,
                         )
                         Text(
-                            text = "Backend watcher checks every 5 min · 1h cooldown",
+                            text = if (hasUnlimitedPlans) {
+                                if (isDemo) "Simulate a local alert when you save" else "Backend watcher checks every 5 min · 1h cooldown"
+                            } else {
+                                "$armedPlansCount/$maxPlansFree free plans · SGT or $minSkrForPro+ SKR unlocks unlimited"
+                            },
                             color = ExitPlanColors.TextSecondary,
                             fontSize = 11.sp,
                         )
@@ -133,43 +140,46 @@ fun PlanScreen(
                         colors = switchColors(),
                     )
                 }
-            }
 
-            // Live evaluation preview based on current CoinGecko & Jupiter metrics
-            if (armed) {
-                val wouldTrigger = activeReasons.isNotEmpty()
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 18.dp)
-                        .clip(ExitPlanShapes.Card)
-                        .background(if (wouldTrigger) ExitPlanColors.OrangeSoftBg else ExitPlanColors.GreenSoftBg)
-                        .padding(horizontal = 13.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Glyph(
-                        icon = if (wouldTrigger) LineIcon.Warning else LineIcon.Check,
-                        tint = if (wouldTrigger) ExitPlanColors.Orange else ExitPlanColors.Green,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = if (wouldTrigger) "Would trigger on next check" else "Thresholds clear right now",
-                            color = if (wouldTrigger) ExitPlanColors.Orange else ExitPlanColors.Green,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
+                // Live evaluation preview based on current CoinGecko & Jupiter metrics
+                if (armed) {
+                    val wouldTrigger = activeReasons.isNotEmpty()
+                    HorizontalDivider(color = ExitPlanColors.Divider)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .background(
+                                    if (wouldTrigger) ExitPlanColors.Orange else if (incomplete) ExitPlanColors.TextSecondary else ExitPlanColors.Green,
+                                    CircleShape,
+                                ),
                         )
-                        Text(
-                            text = if (wouldTrigger) {
-                                activeReasons.joinToString(" · ")
-                            } else {
-                                "Exit cost ${formatExitCost(position.exitCost100Pct)} is within your $maxExitCostPct% limit"
-                            },
-                            color = ExitPlanColors.TextSecondary,
-                            fontSize = 11.sp,
-                            lineHeight = 15.sp,
-                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (wouldTrigger) "Would trigger on next check" else if (incomplete) "Waiting for measurements" else "Thresholds clear right now",
+                                color = if (wouldTrigger) ExitPlanColors.Orange else if (incomplete) ExitPlanColors.TextSecondary else ExitPlanColors.Green,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                text = if (wouldTrigger) {
+                                    activeReasons.joinToString(" · ")
+                                } else if (incomplete) {
+                                    "Some rules cannot be evaluated yet."
+                                } else {
+                                    "Exit cost ${formatExitCost(position.exitCost100Pct)} is within your $maxExitCostPct% limit"
+                                },
+                                color = ExitPlanColors.TextSecondary,
+                                fontSize = 11.sp,
+                                lineHeight = 15.sp,
+                            )
+                        }
                     }
                 }
             }
@@ -193,7 +203,7 @@ fun PlanScreen(
                             fontWeight = FontWeight.SemiBold,
                         )
                         Text(
-                            text = "Now ${formatExitCost(position.exitCost100Pct)}",
+                            text = if (position.hasQuote) "Now ${formatExitCost(position.exitCost100Pct)}" else "Quote unavailable",
                             color = ExitPlanColors.TextSecondary,
                             fontSize = 11.sp,
                         )
@@ -269,9 +279,9 @@ fun PlanScreen(
                             fontWeight = FontWeight.SemiBold,
                         )
                         Text(
-                            text = String.format(
+                            text = if (!position.top10HoldersPct.isFinite()) "Holder data unavailable" else String.format(
                                 Locale.US,
-                                "Top 10 holders now %.1f%% · warn on sharp rise",
+                                "Top 10 holders now %.1f%% · warn at 40%%",
                                 position.top10HoldersPct,
                             ),
                             color = ExitPlanColors.TextSecondary,
@@ -346,30 +356,10 @@ fun PlanScreen(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(18.dp)
-                                .clip(CircleShape)
-                                .border(
-                                    width = 2.dp,
-                                    color = if (selected) ExitPlanColors.Primary else ExitPlanColors.TextMuted,
-                                    shape = CircleShape,
-                                ),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            if (selected) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(9.dp)
-                                        .clip(CircleShape)
-                                        .background(ExitPlanColors.Primary),
-                                )
-                            }
-                        }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = mode.title,
-                                color = ExitPlanColors.TextPrimary,
+                                color = if (selected) ExitPlanColors.SoftButtonText else ExitPlanColors.TextPrimary,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold,
                             )
@@ -379,6 +369,9 @@ fun PlanScreen(
                                 fontSize = 11.sp,
                                 lineHeight = 15.sp,
                             )
+                        }
+                        if (selected) {
+                            Glyph(LineIcon.Check, ExitPlanColors.SoftButtonText, Modifier.size(18.dp))
                         }
                     }
                     if (index < TriggerMode.entries.lastIndex || triggerMode == TriggerMode.AlertAndSell) {
@@ -550,7 +543,7 @@ private fun switchColors() = SwitchDefaults.colors(
     checkedTrackColor = ExitPlanColors.Primary,
     uncheckedThumbColor = ExitPlanColors.TextSecondary,
     uncheckedTrackColor = ExitPlanColors.SurfaceElevated,
-    uncheckedBorderColor = ExitPlanColors.Divider,
+    uncheckedBorderColor = Color.Transparent,
 )
 
 @Preview(widthDp = 390, heightDp = 920, showBackground = true)

@@ -1,6 +1,14 @@
 import { Hono, type Context } from 'hono';
 import { normalizeDeviceToken, normalizePlanInput } from '../lib/request-validation.ts';
-import { checkHasSgt, isValidSolanaAddress } from '../services/solana.ts';
+import {
+  checkHasSgt,
+  getSkrBalance,
+  hasUnlimitedPlanAccess,
+  isValidSolanaAddress,
+  parseSkrDomainLabel,
+  resolveAddressForSkrDomain,
+  resolveSkrDomainStrict,
+} from '../services/solana.ts';
 import { createWalletChallenge, getAuthenticatedWallet, isWalletAuthConfigured, verifyWalletChallenge } from '../services/wallet-auth.ts';
 import { readJson, type ApiEnv } from './context.ts';
 
@@ -40,8 +48,18 @@ walletRoutes.put('/plans/:mint', async (c) => {
   const authError = requireWallet(c, body.owner);
   if (authError) return authError;
   const plan = normalizePlanInput(body);
-  const hasSgt = await checkHasSgt(body.owner);
-  const saved = await c.env.store.upsertPlan({ owner: body.owner, mint, hasSgt, plan });
+  const [hasSgt, skrBalance] = await Promise.all([
+    checkHasSgt(body.owner),
+    getSkrBalance(body.owner),
+  ]);
+  const hasUnlimitedPlans = hasUnlimitedPlanAccess(hasSgt, skrBalance);
+  const saved = await c.env.store.upsertPlan({
+    owner: body.owner,
+    mint,
+    hasSgt,
+    hasUnlimitedPlans,
+    plan,
+  });
   return c.json({ plan: saved });
 });
 
@@ -73,5 +91,43 @@ walletRoutes.get('/alerts', async (c) => {
   if (!isValidSolanaAddress(owner)) {
     return c.json({ error: 'Valid ?owner= is required' }, 400);
   }
+  const authError = requireWallet(c, owner);
+  if (authError) return authError;
   return c.json({ alerts: await c.env.store.getAlerts(owner) });
+});
+
+walletRoutes.post('/skr/resolve-domain', async (c) => {
+  const body = await readJson(c);
+  if (typeof body.domain !== 'string' || !body.domain.trim()) {
+    return c.json({ error: 'Domain name is required' }, 400);
+  }
+  const label = parseSkrDomainLabel(body.domain);
+  if (!label) {
+    return c.json({ error: 'Not a valid .skr domain' }, 400);
+  }
+  try {
+    const resolvedOwner = await resolveAddressForSkrDomain(label);
+    if (!resolvedOwner) {
+      return c.json({ error: 'Domain not found' }, 404);
+    }
+    return c.json({ domain: `${label}.skr`, address: resolvedOwner });
+  } catch {
+    return c.json({ error: 'Resolution temporarily unavailable' }, 503);
+  }
+});
+
+walletRoutes.post('/skr/resolve-address', async (c) => {
+  const body = await readJson(c);
+  if (!isValidSolanaAddress(body.address)) {
+    return c.json({ error: 'Invalid wallet address' }, 400);
+  }
+  try {
+    const domain = await resolveSkrDomainStrict(body.address);
+    if (!domain) {
+      return c.json({ error: 'No .skr domain found for this address' }, 404);
+    }
+    return c.json({ domain, address: body.address });
+  } catch {
+    return c.json({ error: 'Resolution temporarily unavailable' }, 503);
+  }
 });

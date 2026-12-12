@@ -93,6 +93,8 @@ import app.exitplan.mobile.ui.components.formatUsd
 import app.exitplan.mobile.ui.components.triggerHaptic
 import app.exitplan.mobile.ui.model.ExitPlanConfig
 import app.exitplan.mobile.ui.model.SampleExitPlanData
+import app.exitplan.mobile.ui.model.CostPoint
+import app.exitplan.mobile.ui.model.inWindow
 import app.exitplan.mobile.ui.model.TokenPosition
 import app.exitplan.mobile.ui.theme.ExitPlanColors
 import app.exitplan.mobile.ui.theme.ExitPlanShapes
@@ -110,7 +112,7 @@ fun TokenScreen(
     modifier: Modifier = Modifier,
 ) {
     val view = LocalView.current
-    val costColor = exitCostColor(position.exitCost100Pct)
+    val costColor = if (position.hasQuote) exitCostColor(position.exitCost100Pct) else ExitPlanColors.TextSecondary
     val slippageLossUsd = (position.coinGeckoValueUsd - position.exitProceedsUsd).coerceAtLeast(0.0)
     var selectedRange by remember { mutableStateOf(ChartRange.Day) }
 
@@ -132,7 +134,7 @@ fun TokenScreen(
                 fontSize = 13.sp,
                 lineHeight = 18.sp,
             )
-            SplitUsdAmount(
+            if (!position.hasQuote) Text("Quote unavailable", color = costColor) else SplitUsdAmount(
                 amountUsd = position.exitProceedsUsd,
                 modifier = Modifier.padding(top = 2.dp),
             )
@@ -152,9 +154,9 @@ fun TokenScreen(
                 )
                 MetricTile(
                     label = "Exit loss (100%)",
-                    value = "−${formatUsd(slippageLossUsd)}",
+                    value = if (position.hasQuote) "−${formatUsd(slippageLossUsd)}" else "—",
                     valueColor = costColor,
-                    footnote = "${formatExitCost(position.exitCost100Pct)} slippage",
+                    footnote = if (position.hasQuote) "${formatExitCost(position.exitCost100Pct)} vs spot" else "No quote",
                     footnoteColor = costColor,
                     modifier = Modifier.weight(1f),
                 )
@@ -171,6 +173,7 @@ fun TokenScreen(
                     icon = LineIcon.ArrowUp,
                     variant = ExitPlanButtonVariant.Primary,
                     modifier = Modifier.weight(1f),
+                    enabled = position.ladder.any { it.pct == (plan?.defaultSellPct ?: 25) && it.quoteAvailable },
                     onClick = { onSell(plan?.defaultSellPct ?: 25) },
                 )
                 ExitPlanButton(
@@ -195,7 +198,7 @@ fun TokenScreen(
                 },
             )
             ExitCostChartCard(
-                history = position.exitCostHistory24h,
+                history = position.history,
                 selectedRange = selectedRange,
                 onSelectRange = { next ->
                     if (next != selectedRange) {
@@ -234,13 +237,13 @@ fun TokenScreen(
                     Text("You’d get", Modifier.weight(1.1f), color = ExitPlanColors.TextSecondary, fontSize = 11.sp, textAlign = TextAlign.End)
                 }
                 position.ladder.forEach { slice ->
-                    val sliceColor = exitCostColor(slice.exitCostPct)
-                    val barRatio = (slice.exitCostPct / maxLadderCost).toFloat().coerceIn(0.08f, 1f)
+                    val sliceColor = if (slice.quoteAvailable) exitCostColor(slice.exitCostPct) else ExitPlanColors.TextMuted
+                    val barRatio = if (!slice.quoteAvailable) 0f else (slice.exitCostPct / maxLadderCost).toFloat().coerceIn(0.08f, 1f)
                     HorizontalDivider(color = ExitPlanColors.Divider)
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable(role = Role.Button) {
+                            .clickable(enabled = slice.quoteAvailable, role = Role.Button) {
                                 view.triggerHaptic(HapticStyle.Tap)
                                 onSell(slice.pct)
                             }
@@ -259,7 +262,7 @@ fun TokenScreen(
                                 fontWeight = FontWeight.SemiBold,
                             )
                             Text(
-                                text = formatExitCost(slice.exitCostPct),
+                                text = if (slice.quoteAvailable) formatExitCost(slice.exitCostPct) else "—",
                                 modifier = Modifier.weight(1.05f),
                                 color = sliceColor,
                                 fontSize = 13.sp,
@@ -272,7 +275,7 @@ fun TokenScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
-                                    text = formatUsd(slice.proceedsUsd),
+                                    text = if (slice.quoteAvailable) formatUsd(slice.proceedsUsd) else "No quote",
                                     color = ExitPlanColors.TextPrimary,
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Medium,
@@ -307,13 +310,13 @@ fun TokenScreen(
             SurfaceCard {
                 RowItem(
                     label = "Pool liquidity",
-                    value = "${formatCompactUsd(position.poolLiquidityUsd)} (${formatPctSigned(position.liquidityChange6hPct)} 6h)",
+                    value = if (!position.liquidityChange6hPct.isFinite()) "${formatCompactUsd(position.poolLiquidityUsd)} · 6h pending" else "${formatCompactUsd(position.poolLiquidityUsd)} (${formatPctSigned(position.liquidityChange6hPct)} 6h)",
                     valueColor = if (position.liquidityChange6hPct <= -15.0) ExitPlanColors.Red else ExitPlanColors.TextPrimary,
                 )
                 BuySellPressureRow(buys = position.buys1h, sells = position.sells1h)
                 RowItem(
                     label = "Top 10 holders",
-                    value = String.format(Locale.US, "%.1f%%", position.top10HoldersPct),
+                    value = if (position.top10HoldersPct.isFinite()) String.format(Locale.US, "%.1f%%", position.top10HoldersPct) else "Unknown",
                     valueColor = if (position.top10HoldersPct >= 35.0) ExitPlanColors.Orange else ExitPlanColors.TextPrimary,
                 )
                 ContractSafetyRow(position = position)
@@ -348,6 +351,7 @@ fun TokenScreen(
                 variant = ExitPlanButtonVariant.Primary,
                 fullWidth = true,
                 uppercase = true,
+                enabled = position.hasQuote,
                 onClick = { onSell(100) },
             )
         }
@@ -515,22 +519,28 @@ private fun resampleSeries(points: List<Double>, count: Int = MORPH_SAMPLES): Li
 
 @Composable
 private fun ExitCostChartCard(
-    history: List<Double>,
+    history: List<CostPoint>,
     selectedRange: ChartRange,
     onSelectRange: (ChartRange) -> Unit,
     thresholdPct: Double?,
 ) {
     val view = LocalView.current
 
-    val allPoints = if (history.size >= 2) history else listOf(0.0, 0.0)
-    val targetPoints = remember(allPoints, selectedRange) {
-        val desiredCount = when (selectedRange) {
-            ChartRange.OneHour -> (allPoints.size / 3).coerceAtLeast(4)
-            ChartRange.SixHours -> ((allPoints.size * 2) / 3).coerceAtLeast(6)
-            ChartRange.Day -> allPoints.size
-        }.coerceAtMost(allPoints.size)
-        allPoints.takeLast(desiredCount)
+    val points = remember(history, selectedRange) {
+        history.inWindow(selectedRange.totalMinutes, System.currentTimeMillis())
     }
+    if (points.size < 2) {
+        SurfaceCard {
+            Text(
+                if (points.isEmpty()) "No measurements in this range. Tracking runs for armed plans and demo holdings."
+                else "Collecting quotes every five minutes. Two measurements are needed.",
+                modifier = Modifier.padding(14.dp), color = ExitPlanColors.TextSecondary, fontSize = 13.sp,
+            )
+            ChartRangeSelector(selectedRange, onSelectRange)
+        }
+        return
+    }
+    val targetPoints = remember(points) { points.map { it.costPct } }
 
     // Smooth curve morphing between timeframe ranges
     val targetResampled = remember(targetPoints) { resampleSeries(targetPoints) }
@@ -575,7 +585,7 @@ private fun ExitCostChartCard(
     val activeValue = targetPoints[activeIdx]
     val activeColor = exitCostColor(activeValue)
     val delta = targetPoints.last() - targetPoints.first()
-    val timeLabel = formatChartSlotTime(activeIdx, targetPoints.size, selectedRange)
+    val timeLabel = measuredTime(points[activeIdx].ts)
 
     SurfaceCard {
         Column(modifier = Modifier.padding(top = 14.dp, bottom = 12.dp)) {
@@ -768,13 +778,13 @@ private fun ExitCostChartCard(
                     .padding(top = 8.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Text(selectedRange.startCaption, color = ExitPlanColors.TextMuted, fontSize = 11.sp)
+                Text(measuredTime(points.first().ts), color = ExitPlanColors.TextMuted, fontSize = 11.sp)
                 Text(
                     text = "Low ${formatExitCost(minData)} · Peak ${formatExitCost(maxData)}",
                     color = ExitPlanColors.TextMuted,
                     fontSize = 10.sp,
                 )
-                Text("Now", color = ExitPlanColors.TextSecondary, fontSize = 11.sp)
+                Text(measuredTime(points.last().ts), color = ExitPlanColors.TextSecondary, fontSize = 11.sp)
             }
 
             HorizontalDivider(
@@ -830,8 +840,8 @@ private fun ContractSafetyRow(position: TokenPosition) {
                 fontSize = 13.sp,
             )
             Text(
-                text = "GT score ${sec.gtScore}/100",
-                color = if (sec.gtScore < 55) ExitPlanColors.Red else ExitPlanColors.Green,
+                text = sec.gtScore?.let { "GT score $it/100" } ?: "GT score unknown",
+                color = if (sec.gtScore == null) ExitPlanColors.TextSecondary else if (sec.gtScore < 55) ExitPlanColors.Red else ExitPlanColors.Green,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
             )
@@ -841,16 +851,16 @@ private fun ContractSafetyRow(position: TokenPosition) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             StatusBadge(
-                text = if (sec.mintAuthorityActive) "Mint active" else "Mint revoked",
-                tint = if (sec.mintAuthorityActive) ExitPlanColors.Red else ExitPlanColors.Green,
-                background = if (sec.mintAuthorityActive) ExitPlanColors.RedSoftBg else ExitPlanColors.GreenSoftBg,
+                text = if (sec.mintAuthorityActive == null) "Mint unknown" else if (sec.mintAuthorityActive) "Mint active" else "Mint revoked",
+                tint = if (sec.mintAuthorityActive == null) ExitPlanColors.TextSecondary else if (sec.mintAuthorityActive) ExitPlanColors.Red else ExitPlanColors.Green,
+                background = if (sec.mintAuthorityActive == null) ExitPlanColors.Background else if (sec.mintAuthorityActive) ExitPlanColors.RedSoftBg else ExitPlanColors.GreenSoftBg,
             )
             StatusBadge(
-                text = if (sec.freezeAuthorityActive) "Freeze active" else "Freeze revoked",
-                tint = if (sec.freezeAuthorityActive) ExitPlanColors.Red else ExitPlanColors.Green,
-                background = if (sec.freezeAuthorityActive) ExitPlanColors.RedSoftBg else ExitPlanColors.GreenSoftBg,
+                text = if (sec.freezeAuthorityActive == null) "Freeze unknown" else if (sec.freezeAuthorityActive) "Freeze active" else "Freeze revoked",
+                tint = if (sec.freezeAuthorityActive == null) ExitPlanColors.TextSecondary else if (sec.freezeAuthorityActive) ExitPlanColors.Red else ExitPlanColors.Green,
+                background = if (sec.freezeAuthorityActive == null) ExitPlanColors.Background else if (sec.freezeAuthorityActive) ExitPlanColors.RedSoftBg else ExitPlanColors.GreenSoftBg,
             )
-            if (sec.isHoneypot) {
+            if (sec.isHoneypot == true) {
                 StatusBadge(
                     text = "Honeypot",
                     tint = ExitPlanColors.Red,
@@ -967,15 +977,8 @@ private fun PlanSummaryCard(
     }
 }
 
-private fun formatChartSlotTime(index: Int, size: Int, range: ChartRange): String {
-    if (size <= 1 || index >= size - 1) return "Now"
-    val minsAgo = ((size - 1 - index).toDouble() / (size - 1).toDouble() * range.totalMinutes).roundToInt()
-    return when {
-        minsAgo <= 0 -> "Now"
-        minsAgo < 60 -> "${minsAgo}m ago"
-        else -> "${(minsAgo / 60.0).roundToInt()}h ago"
-    }
-}
+private fun measuredTime(ts: Long): String =
+    java.text.SimpleDateFormat("HH:mm", Locale.US).format(java.util.Date(ts))
 
 private fun formatTokenPrice(priceUsd: Double): String = when {
     priceUsd <= 0.0 -> "$0.00"

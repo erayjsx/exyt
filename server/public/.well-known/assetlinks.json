@@ -1,0 +1,8 @@
+[{
+  "relation": ["delegate_permission/common.handle_all_urls"],
+  "target": {
+    "namespace": "android_app",
+    "package_name": "app.exitplan.mobile",
+    "sha256_cert_fingerprints": ["0D:76:B9:28:5A:C8:75:D1:89:AE:0C:96:3B:42:A9:21:80:E6:B1:86:C9:ED:35:88:14:AE:7C:6A:86:53:D4:C0"]
+  }
+}]

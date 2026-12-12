@@ -1,9 +1,27 @@
 import { Hono, type Context } from 'hono';
+import { getAuthenticatedWallet } from '../services/wallet-auth.ts';
+import { config } from '../config.ts';
 import { buildDemoAlerts, DEMO_TOKENS, findDemoToken, type DemoToken } from '../domain/demo.ts';
 import { buildExitLadder } from '../domain/ladder.ts';
 import { mapWithConcurrency } from '../lib/http.ts';
-import { getTokenOverview, getTokenPools, getTokenSecurity, getTopHolders, getUsdcPrice } from '../services/coingecko.ts';
-import { checkHasSgt, getWalletTokens, isValidSolanaAddress, type WalletToken } from '../services/solana.ts';
+import {
+  getTokenOverview,
+  getTokenOverviewsBatch,
+  getTokenPools,
+  getTokenSecurity,
+  getTopHolders,
+  getUsdcPrice,
+  type TokenOverviewResult,
+} from '../services/coingecko.ts';
+import {
+  checkHasSgt,
+  getSkrBalance,
+  getWalletTokens,
+  hasUnlimitedPlanAccess,
+  isValidSolanaAddress,
+  resolveSkrDomainForAddress,
+  type WalletToken,
+} from '../services/solana.ts';
 import type { PlanStore, StoredPlan } from '../storage/plans.ts';
 import type { ApiEnv } from './context.ts';
 
@@ -15,23 +33,20 @@ type DemoPlan = NonNullable<DemoToken['defaultPlan']> & { mint: string };
 interface PositionOptions {
   store: PlanStore;
   usdcPrice: number;
+  overview: TokenOverviewResult;
   plan: StoredPlan | DemoPlan | null;
   hasActiveAlert: boolean | null;
-  costHistory?: number[];
-  isDemo?: boolean;
+  costHistory?: { ts: number; costPct: number }[];
 }
 
-let demoCache: { expiresAt: number; payload: Awaited<ReturnType<typeof loadDemoPositions>> } | undefined;
+const DEMO_FRESH_TTL_MS = 60_000;
+const DEMO_STALE_TTL_MS = 5 * 60_000;
+let demoCache: { freshUntil: number; staleUntil: number; payload: Awaited<ReturnType<typeof loadDemoPositions>> } | undefined;
+let demoRefreshInFlight: Promise<Awaited<ReturnType<typeof loadDemoPositions>>> | undefined;
 
 function normalizeSymbol(raw: string | null, fallback: string) {
   const cleaned = String(raw || fallback || '').replace(/^\$+/, '').trim();
   return cleaned ? cleaned.toUpperCase() : String(fallback || 'TOKEN');
-}
-
-function buildDemoCostHistory(currentCostPct: number) {
-  const end = Math.max(0.1, Number(currentCostPct || 0));
-  const factors = [0.46, 0.50, 0.48, 0.54, 0.61, 0.59, 0.67, 0.72, 0.78, 0.85, 0.93, 1.0];
-  return factors.map((f) => Math.round(end * f * 10) / 10);
 }
 
 function getLiquidityChange(store: PlanStore, pools: Awaited<ReturnType<typeof getTokenPools>>) {
@@ -41,37 +56,26 @@ function getLiquidityChange(store: PlanStore, pools: Awaited<ReturnType<typeof g
 
 async function enrichPosition(
   tok: PortfolioToken,
-  { store, usdcPrice, plan, hasActiveAlert, costHistory = [], isDemo = false }: PositionOptions,
+  { store, usdcPrice, overview, plan, hasActiveAlert, costHistory = [] }: PositionOptions,
 ) {
-  const overviewRequest = getTokenOverview(tok.mint);
-  const [overview, pools, holders, ladder] = await Promise.all([
-    overviewRequest,
-    getTokenPools(tok.mint),
-    getTopHolders(tok.mint),
-    overviewRequest.then((ov) =>
-      buildExitLadder({
-        inputMint: tok.mint,
-        rawBalance: tok.rawBalance,
-        decimals: tok.decimals,
-        coinGeckoPriceUsd: ov.priceUsd,
-        usdcPriceUsd: usdcPrice,
-        slices: [100],
-      }),
-    ),
-  ]);
-  const poolAddress = pools.primaryPoolAddress || overview.topPoolAddress;
-  const [security, liquidityChange6hPct] = await Promise.all([
-    getTokenSecurity(tok.mint, poolAddress),
-    getLiquidityChange(store, pools),
+  const [ladder, security, liquidityChange6hPct] = await Promise.all([
+    buildExitLadder({
+      inputMint: tok.mint,
+      rawBalance: tok.rawBalance,
+      decimals: tok.decimals,
+      coinGeckoPriceUsd: overview.stale ? 0 : overview.priceUsd,
+      usdcPriceUsd: usdcPrice,
+      slices: [100],
+    }),
+    getTokenSecurity(tok.mint, overview.topPoolAddress),
+    overview.stale || !overview.topPoolAddress
+      ? null
+      : store.getLiquidityChange(overview.topPoolAddress, overview.reserveUsd),
   ]);
   const coinGeckoValueUsd = Math.round(tok.uiAmount * overview.priceUsd * 100) / 100;
   const slice100 = ladder[ladder.length - 1];
-  const exitCost100Pct = slice100?.exitCostPct ?? 0;
-  const history = costHistory.length >= 2
-    ? costHistory
-    : isDemo
-      ? buildDemoCostHistory(exitCost100Pct)
-      : [];
+  const exitCost100Pct = slice100?.quoteAvailable ? slice100.exitCostPct : null;
+  const history = costHistory.filter(point => point.ts >= Date.now() - 86400000);
 
   return {
     mint: tok.mint,
@@ -85,11 +89,11 @@ async function enrichPosition(
     coinGeckoValueUsd,
     exitProceedsUsd: slice100?.proceedsUsd ?? 0,
     exitCost100Pct,
-    poolLiquidityUsd: pools.poolLiquidityUsd || overview.reserveUsd,
+    poolLiquidityUsd: overview.reserveUsd,
     liquidityChange6hPct,
-    buys1h: pools.buys1h,
-    sells1h: pools.sells1h,
-    top10HoldersPct: holders.top10HoldersPct ?? security.top10FromInfo ?? 0,
+    buys1h: overview.buys1h,
+    sells1h: overview.sells1h,
+    top10HoldersPct: security.top10FromInfo,
     security: {
       mintAuthorityActive: security.mintAuthorityActive,
       freezeAuthorityActive: security.freezeAuthorityActive,
@@ -97,9 +101,10 @@ async function enrichPosition(
       gtScore: security.gtScore,
     },
     ladder,
-    exitCostHistory24h: history,
-    stale: overview.stale || pools.stale,
-    hasActiveAlert: hasActiveAlert ?? (exitCost100Pct >= 6),
+    history,
+    exitCostHistory24h: history.map(point => point.costPct),
+    stale: overview.stale,
+    hasActiveAlert: hasActiveAlert ?? (exitCost100Pct !== null && exitCost100Pct >= 6),
     plan: plan || null,
   };
 }
@@ -111,34 +116,51 @@ async function handlePositions(c: Context<ApiEnv>) {
     return c.json({ error: 'Valid ?owner= Solana address is required' }, 400);
   }
 
-  const [tokens, hasSgt, usdcPrice] = await Promise.all([
+  const verified = getAuthenticatedWallet(c.req.header('Authorization')) === owner;
+  const [tokens, hasSgt, skrDomain, usdcPrice, plans, ownerAlerts] = await Promise.all([
     getWalletTokens(owner),
     checkHasSgt(owner),
+    resolveSkrDomainForAddress(owner),
     getUsdcPrice(),
+    verified ? store.getPlansForOwner(owner) : [],
+    verified ? store.getAlerts(owner) : [],
   ]);
+  const skrBalance = await getSkrBalance(owner, tokens);
+  const hasUnlimitedPlans = hasUnlimitedPlanAccess(hasSgt, skrBalance);
 
-  const [plans, ownerAlerts] = await Promise.all([store.getPlansForOwner(owner), store.getAlerts(owner)]);
+  const priority = new Set(plans.filter(p => p.armed).map(p => p.mint));
+  const limitedTokens = tokens.sort((a, b) => Number(priority.has(b.mint)) - Number(priority.has(a.mint))).slice(0, 20);
+  const overviews = await getTokenOverviewsBatch(limitedTokens.map((t) => t.mint));
+
   const ownerPlans = new Map(plans.map((plan) => [plan.mint, plan]));
   const recentAlertMints = new Set(
     ownerAlerts.filter((a) => Date.now() - (a.ts || 0) < 6 * 3600_000).map((a) => a.mint),
   );
 
-  const positions = await mapWithConcurrency(tokens.slice(0, 20), 4, async (tok) =>
-    enrichPosition(tok, {
+  const positions = await mapWithConcurrency(limitedTokens, 5, async (tok) => {
+    const overview = overviews.get(tok.mint) ?? await getTokenOverview(tok.mint);
+    return enrichPosition(tok, {
       store,
       usdcPrice,
+      overview,
       plan: ownerPlans.get(tok.mint) || null,
       hasActiveAlert: recentAlertMints.has(tok.mint),
-      costHistory: (await store.getCostHistory(owner, tok.mint)).map((h) => h.costPct),
-      isDemo: false,
-    }),
-  );
+      costHistory: verified ? await store.getCostHistory(owner, tok.mint) : [],
+    });
+  });
 
   positions.sort((a, b) => (b.exitCost100Pct || 0) - (a.exitCost100Pct || 0));
 
   return c.json({
     owner,
+    eligibleCount: tokens.length,
+    verified,
     hasSgt,
+    skrDomain,
+    skrBalance,
+    hasUnlimitedPlans,
+    maxPlansFree: config.maxPlansFree,
+    minSkrForPro: config.minSkrForPro,
     fetchedAt: Date.now(),
     positions,
     attribution: 'Data by CoinGecko API',
@@ -146,16 +168,21 @@ async function handlePositions(c: Context<ApiEnv>) {
 }
 
 async function loadDemoPositions(store: PlanStore) {
-  const usdcPrice = await getUsdcPrice();
-  const positions = await mapWithConcurrency(DEMO_TOKENS, 3, (tok) =>
-    enrichPosition(tok, {
+  const [usdcPrice, overviews] = await Promise.all([
+    getUsdcPrice(),
+    getTokenOverviewsBatch(DEMO_TOKENS.map((t) => t.mint)),
+  ]);
+  const positions = await mapWithConcurrency(DEMO_TOKENS, 5, async (tok) => {
+    const overview = overviews.get(tok.mint) ?? await getTokenOverview(tok.mint);
+    return enrichPosition(tok, {
       store,
       usdcPrice,
+      overview,
       plan: tok.defaultPlan ? { mint: tok.mint, ...tok.defaultPlan } : null,
       hasActiveAlert: null,
-      isDemo: true,
-    }),
-  );
+      costHistory: await store.getCostHistory('demo', tok.mint),
+    });
+  });
 
   positions.sort((a, b) => (b.exitCost100Pct || 0) - (a.exitCost100Pct || 0));
   const alerts = buildDemoAlerts(positions);
@@ -163,6 +190,11 @@ async function loadDemoPositions(store: PlanStore) {
     owner: 'demo',
     demo: true,
     hasSgt: true,
+    skrDomain: 'demo.skr',
+    skrBalance: 2_500,
+    hasUnlimitedPlans: true,
+    maxPlansFree: config.maxPlansFree,
+    minSkrForPro: config.minSkrForPro,
     fetchedAt: Date.now(),
     positions,
     alerts,
@@ -170,13 +202,40 @@ async function loadDemoPositions(store: PlanStore) {
   };
 }
 
+function refreshDemoInBackground(store: PlanStore) {
+  if (demoRefreshInFlight) return demoRefreshInFlight;
+  demoRefreshInFlight = loadDemoPositions(store)
+    .then((payload) => {
+      const now = Date.now();
+      demoCache = {
+        freshUntil: now + DEMO_FRESH_TTL_MS,
+        staleUntil: now + DEMO_STALE_TTL_MS,
+        payload,
+      };
+      return payload;
+    })
+    .finally(() => {
+      demoRefreshInFlight = undefined;
+    });
+  return demoRefreshInFlight;
+}
+
 async function handleDemoPositions(c: Context<ApiEnv>) {
-  if (demoCache && Date.now() < demoCache.expiresAt) {
+  const now = Date.now();
+  if (demoCache && now < demoCache.freshUntil) {
+    return c.json(demoCache.payload);
+  }
+  if (demoCache && now < demoCache.staleUntil) {
+    const bg = refreshDemoInBackground(c.env.store).catch(() => {});
+    try {
+      c.executionCtx.waitUntil(bg);
+    } catch {
+      // Outside Workers runtime (e.g. unit tests)
+    }
     return c.json(demoCache.payload);
   }
 
-  const payload = await loadDemoPositions(c.env.store);
-  demoCache = { expiresAt: Date.now() + 30_000, payload };
+  const payload = await refreshDemoInBackground(c.env.store);
   return c.json(payload);
 }
 
@@ -184,55 +243,62 @@ async function handleTokenDetail(c: Context<ApiEnv, '/token/:mint'>) {
   const store = c.env.store;
   const mint = c.req.param('mint');
   const owner = c.req.query('owner') || '';
-  const isDemo = c.req.query('demo') === '1';
+  const isDemo = c.req.query('demo') === '1' && !owner;
+  const verified = !!owner && getAuthenticatedWallet(c.req.header('Authorization')) === owner;
   if (!isValidSolanaAddress(mint)) {
     return c.json({ error: 'Invalid token mint address' }, 400);
   }
 
-  const [overview, pools, holders, usdcPrice] = await Promise.all([
-    getTokenOverview(mint),
+  const overviewPromise = getTokenOverview(mint);
+  const usdcPromise = getUsdcPrice();
+  const demoToken = isDemo ? findDemoToken(mint) : null;
+  const demoRaw = c.req.query('demoRaw');
+  if (demoRaw !== undefined && (!demoToken || !/^[1-9][0-9]{0,19}$/.test(demoRaw) ||
+      BigInt(demoRaw) > BigInt(demoToken.rawBalance))) {
+    return c.json({ error: 'Invalid demo balance' }, 400);
+  }
+  const originalBalance = demoRaw === undefined || demoRaw === demoToken?.rawBalance;
+  const tokenBalancePromise: Promise<Omit<WalletToken, 'mint'> | null> = isValidSolanaAddress(owner)
+    ? getWalletTokens(owner).then((tokens) => tokens.find((t) => t.mint === mint) || null)
+    : Promise.resolve(
+        demoToken
+          ? {
+              rawBalance: demoRaw ?? demoToken.rawBalance,
+              decimals: demoToken.decimals,
+              uiAmount: demoRaw ? Number(demoRaw) / 10 ** demoToken.decimals : demoToken.uiAmount,
+            }
+          : null,
+      );
+
+  const [overview, pools, holders, tokenBalance, ladder, historyRows, plan] = await Promise.all([
+    overviewPromise,
     getTokenPools(mint),
     getTopHolders(mint),
-    getUsdcPrice(),
+    tokenBalancePromise,
+    Promise.all([overviewPromise, usdcPromise, tokenBalancePromise]).then(([ov, usdc, bal]) =>
+      bal
+        ? buildExitLadder({
+            inputMint: mint,
+            rawBalance: bal.rawBalance,
+            decimals: bal.decimals,
+            coinGeckoPriceUsd: ov.stale ? 0 : ov.priceUsd,
+            usdcPriceUsd: usdc,
+          })
+        : [],
+    ),
+    verified || (demoToken && originalBalance) ? store.getCostHistory(demoToken ? 'demo' : owner, mint) : Promise.resolve([]),
+    verified
+      ? store.getPlan(owner, mint)
+      : Promise.resolve(demoToken?.defaultPlan ? { mint, ...demoToken.defaultPlan } : null),
   ]);
+
   const poolAddress = pools.primaryPoolAddress || overview.topPoolAddress;
   const [security, liquidityChange6hPct] = await Promise.all([
     getTokenSecurity(mint, poolAddress),
     getLiquidityChange(store, pools),
   ]);
 
-  let tokenBalance: Omit<WalletToken, 'mint'> | null = null;
-  let demoToken = null;
-  if (isValidSolanaAddress(owner)) {
-    const tokens = await getWalletTokens(owner);
-    tokenBalance = tokens.find((t) => t.mint === mint) || null;
-  } else if (isDemo) {
-    demoToken = findDemoToken(mint);
-    if (demoToken) {
-      tokenBalance = {
-        rawBalance: demoToken.rawBalance,
-        decimals: demoToken.decimals,
-        uiAmount: demoToken.uiAmount,
-      };
-    }
-  }
-
-  const ladder = tokenBalance
-    ? await buildExitLadder({
-        inputMint: mint,
-        rawBalance: tokenBalance.rawBalance,
-        decimals: tokenBalance.decimals,
-        coinGeckoPriceUsd: overview.priceUsd,
-        usdcPriceUsd: usdcPrice,
-      })
-    : [];
-
-  const cost100 = ladder[ladder.length - 1]?.exitCostPct ?? 0;
-  const history = isValidSolanaAddress(owner)
-    ? (await store.getCostHistory(owner, mint)).map((h) => h.costPct)
-    : isDemo
-      ? buildDemoCostHistory(cost100)
-      : [];
+  const history = historyRows.filter(point => point.ts >= Date.now() - 86400000);
 
   return c.json({
     mint,
@@ -255,12 +321,9 @@ async function handleTokenDetail(c: Context<ApiEnv, '/token/:mint'>) {
       gtScore: security.gtScore,
     },
     ladder,
-    exitCostHistory24h: history,
-    plan: isValidSolanaAddress(owner)
-      ? await store.getPlan(owner, mint)
-      : demoToken?.defaultPlan
-        ? { mint, ...demoToken.defaultPlan }
-        : null,
+    history,
+    exitCostHistory24h: history.map(point => point.costPct),
+    plan,
     stale: overview.stale || pools.stale,
     attribution: 'Data by CoinGecko API',
   });

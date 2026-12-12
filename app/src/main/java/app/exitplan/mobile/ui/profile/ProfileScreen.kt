@@ -29,20 +29,30 @@ import app.exitplan.mobile.ui.components.ExitPlanButton
 import app.exitplan.mobile.ui.components.ExitPlanButtonVariant
 import app.exitplan.mobile.ui.components.Glyph
 import app.exitplan.mobile.ui.components.LineIcon
+import app.exitplan.mobile.ui.components.RowItem
 import app.exitplan.mobile.ui.components.SectionLabel
 import app.exitplan.mobile.ui.components.SheetListItem
 import app.exitplan.mobile.ui.components.StatusBadge
 import app.exitplan.mobile.ui.components.SurfaceCard
 import app.exitplan.mobile.ui.theme.ExitPlanColors
+import java.util.Locale
 
 @Composable
 fun ProfileTabContent(
     walletState: WalletUiState,
     isDemoMode: Boolean,
+    hasSgt: Boolean,
+    skrDomain: String?,
+    skrBalance: Double,
+    hasUnlimitedPlans: Boolean,
+    armedPlansCount: Int,
+    maxPlansFree: Int,
+    minSkrForPro: Int,
     backendUrl: String,
     backendOnline: Boolean?,
     onOpenWallet: () -> Unit,
     onOpenServerSheet: () -> Unit,
+    verified: Boolean,
     onSignMessage: () -> Unit,
     onDisconnect: () -> Unit,
     onSendTestNotification: () -> Unit,
@@ -60,10 +70,44 @@ fun ProfileTabContent(
             ProfileWalletCard(
                 state = walletState,
                 isDemoMode = isDemoMode,
+                skrDomain = skrDomain,
                 onOpenWallet = onOpenWallet,
+                verified = verified,
                 onSignMessage = onSignMessage,
                 onDisconnect = onDisconnect,
             )
+        }
+
+        item {
+            SectionLabel("Seeker & SKR", modifier = Modifier.padding(bottom = 8.dp))
+            SurfaceCard {
+                RowItem(
+                    label = "Seeker ID",
+                    value = skrDomain ?: "Not linked",
+                    valueColor = if (!skrDomain.isNullOrBlank()) ExitPlanColors.SoftButtonText else ExitPlanColors.TextMuted,
+                )
+                RowItem(
+                    label = "Genesis Token",
+                    value = if (isDemoMode) "Simulated" else if (hasSgt) "Verified" else "Not detected",
+                    valueColor = if (hasSgt) ExitPlanColors.Green else ExitPlanColors.TextMuted,
+                )
+                RowItem(
+                    label = "SKR balance",
+                    value = formatSkrBalance(skrBalance) + if (isDemoMode) " (demo)" else "",
+                    valueColor = if (skrBalance >= minSkrForPro) ExitPlanColors.TextPrimary else ExitPlanColors.TextSecondary,
+                )
+                RowItem(
+                    label = "Exit plans",
+                    subtitle = when {
+                        hasSgt -> "Unlocked via Seeker Genesis Token"
+                        hasUnlimitedPlans -> "Unlocked via $minSkrForPro+ SKR holdings"
+                        else -> "Hold SGT or $minSkrForPro+ SKR for unlimited"
+                    },
+                    value = if (hasUnlimitedPlans) "Unlimited" else "$armedPlansCount / $maxPlansFree free",
+                    valueColor = if (hasUnlimitedPlans) ExitPlanColors.Green else ExitPlanColors.TextPrimary,
+                    showDivider = false,
+                )
+            }
         }
 
         if (onRegisterPush != null) {
@@ -126,7 +170,9 @@ fun ProfileTabContent(
 private fun ProfileWalletCard(
     state: WalletUiState,
     isDemoMode: Boolean,
+    skrDomain: String?,
     onOpenWallet: () -> Unit,
+    verified: Boolean,
     onSignMessage: () -> Unit,
     onDisconnect: () -> Unit,
 ) {
@@ -157,6 +203,7 @@ private fun ProfileWalletCard(
                 Text(
                     text = when {
                         isDemoMode -> "Demo wallet"
+                        liveWallet && !skrDomain.isNullOrBlank() -> skrDomain
                         liveWallet -> "Seeker wallet"
                         else -> "Connect wallet"
                     },
@@ -167,8 +214,8 @@ private fun ProfileWalletCard(
                 Text(
                     text = when {
                         state.isLoading -> "Working…"
-                        isDemoMode -> "Read-only"
-                        address != null -> "${address.take(4)}…${address.takeLast(4)}"
+                        isDemoMode -> "demo.skr · Read-only"
+                        address != null -> "${address.take(6)}…${address.takeLast(6)}"
                         else -> "Connect with Seeker"
                     },
                     color = ExitPlanColors.TextSecondary,
@@ -188,14 +235,12 @@ private fun ProfileWalletCard(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                if (BuildConfig.DEBUG) {
-                    ExitPlanButton(
-                        label = "Sign message",
-                        enabled = !state.isLoading,
-                        modifier = Modifier.weight(1f),
-                        onClick = onSignMessage,
-                    )
-                }
+                ExitPlanButton(
+                    label = if (verified) "Verified" else "Verify wallet",
+                    enabled = !state.isLoading && !verified,
+                    modifier = Modifier.weight(1f),
+                    onClick = onSignMessage,
+                )
                 ExitPlanButton(
                     label = "Disconnect",
                     variant = ExitPlanButtonVariant.Destructive,
@@ -205,14 +250,12 @@ private fun ProfileWalletCard(
                 )
             }
         }
-
-        state.message?.let { message ->
-            Text(
-                text = message,
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
-                color = ExitPlanColors.TextSecondary,
-                fontSize = 12.sp,
-            )
-        }
     }
+}
+
+private fun formatSkrBalance(amount: Double): String = when {
+    amount <= 0.0 -> "0 SKR"
+    amount >= 1_000_000 -> String.format(Locale.US, "%.2fM SKR", amount / 1_000_000.0)
+    amount >= 100 -> String.format(Locale.US, "%,.0f SKR", amount)
+    else -> String.format(Locale.US, "%,.2f SKR", amount)
 }

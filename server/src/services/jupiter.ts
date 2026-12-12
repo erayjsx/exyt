@@ -24,6 +24,11 @@ interface ExecutionInput {
   fetchImpl?: typeof fetch;
 }
 
+const QUOTE_CACHE_TTL_MS = 20_000;
+const MAX_QUOTE_CACHE = 256;
+const quoteCache = new Map<string, { data: JupiterOrder; expiresAt: number }>();
+const quoteInFlight = new Map<string, Promise<JupiterOrder>>();
+
 function jupiterHeaders(hasBody = false) {
   const headers: Record<string, string> = {};
   if (hasBody) headers['Content-Type'] = 'application/json';
@@ -33,6 +38,9 @@ function jupiterHeaders(hasBody = false) {
 
 /**
  * Fetches an unsigned Jupiter Swap v2 order (or quote when taker is omitted).
+ * Read-only quotes (!taker) are deduplicated and cached briefly (20s) to keep
+ * portfolio & token detail screens snappy. Live swap orders (with taker) are
+ * never cached so every signed transaction is fresh.
  */
 export async function getJupiterOrder({
   inputMint,
@@ -41,40 +49,62 @@ export async function getJupiterOrder({
   taker,
   fetchImpl = fetch,
 }: OrderInput): Promise<JupiterOrder> {
-  const qs = new URLSearchParams({
-    inputMint,
-    outputMint,
-    amount: String(amount),
-    maxSupportedTransactionVersion: '0',
-    excludeRouters: 'jupiterz',
-  });
-  if (taker) qs.set('taker', taker);
+  const useCache = !taker && fetchImpl === fetch;
+  const cacheKey = useCache ? `${inputMint}:${outputMint}:${amount}` : '';
+  if (useCache) {
+    const cached = quoteCache.get(cacheKey);
+    if (cached && Date.now() < cached.expiresAt) return cached.data;
+    const inflight = quoteInFlight.get(cacheKey);
+    if (inflight) return inflight;
+  }
 
-  const url = `${config.jupiterBaseUrl}/order?${qs.toString()}`;
-  const res = await resilientFetch(
-    url,
-    {
-      method: 'GET',
-      headers: jupiterHeaders(false),
-    },
-    {
-      timeoutMs: 9_000,
-      retries: 2,
-      fetchImpl,
-      pacing: { key: 'jupiter-order', intervalMs: config.jupiterApiKey ? 1_100 : 2_100 },
-    },
-  );
-  const text = await res.text();
-  let json: JupiterOrder;
-  try {
-    json = JSON.parse(text);
-  } catch {
-    throw new Error(`Jupiter /order returned non-JSON (${res.status}): ${text.slice(0, 200)}`);
-  }
-  if (!res.ok) {
-    throw new Error(json?.error || json?.message || `Jupiter /order failed (${res.status})`);
-  }
-  return json;
+  const run = async (): Promise<JupiterOrder> => {
+    const qs = new URLSearchParams({
+      inputMint,
+      outputMint,
+      amount: String(amount),
+      maxSupportedTransactionVersion: '0',
+      excludeRouters: 'jupiterz',
+    });
+    if (taker) qs.set('taker', taker);
+
+    const url = `${config.jupiterBaseUrl}/order?${qs.toString()}`;
+    const res = await resilientFetch(
+      url,
+      {
+        method: 'GET',
+        headers: jupiterHeaders(false),
+      },
+      {
+        timeoutMs: 9_000,
+        retries: 2,
+        fetchImpl,
+        pacing: { key: 'jupiter-order', intervalMs: config.jupiterApiKey ? 120 : 500 },
+      },
+    );
+    const text = await res.text();
+    let json: JupiterOrder;
+    try {
+      json = JSON.parse(text);
+    } catch {
+      throw new Error(`Jupiter /order returned non-JSON (${res.status}): ${text.slice(0, 200)}`);
+    }
+    if (!res.ok) {
+      throw new Error(json?.error || json?.message || `Jupiter /order failed (${res.status})`);
+    }
+    if (useCache) {
+      quoteCache.delete(cacheKey);
+      quoteCache.set(cacheKey, { data: json, expiresAt: Date.now() + QUOTE_CACHE_TTL_MS });
+      const oldest = quoteCache.keys().next().value;
+      if (quoteCache.size > MAX_QUOTE_CACHE && oldest !== undefined) quoteCache.delete(oldest);
+    }
+    return json;
+  };
+
+  if (!useCache) return run();
+  const promise = run().finally(() => quoteInFlight.delete(cacheKey));
+  quoteInFlight.set(cacheKey, promise);
+  return promise;
 }
 
 /**

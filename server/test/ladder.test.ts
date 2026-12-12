@@ -45,3 +45,15 @@ test('buildExitLadder computes 10/25/50/100 slices from Jupiter quotes', async (
     ],
   );
 });
+
+test('no route is not a zero-cost sale and USD is distinct from USDC', async () => {
+  const input = { inputMint: 'm', decimals: 0, rawBalance: '100', coinGeckoPriceUsd: 1, slices: [100] };
+  for (const getOrderFn of [async () => ({ outAmount: '0' }), async () => { throw Error('timeout'); }]) {
+    const [quote] = await buildExitLadder({ ...input, getOrderFn });
+    assert.equal(quote.quoteAvailable, false);
+    assert.equal(quote.exitCostPct, null);
+  }
+  const [quote] = await buildExitLadder({ ...input, usdcPriceUsd: 0.98, getOrderFn: async () => ({ outAmount: '90000000' }) });
+  assert.equal(quote.proceedsUsdc, 90);
+  assert.equal(quote.proceedsUsd, 88.2);
+});

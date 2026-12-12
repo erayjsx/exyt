@@ -16,6 +16,7 @@ export interface PlanUpdate {
   owner: string;
   mint: string;
   hasSgt?: boolean;
+  hasUnlimitedPlans?: boolean;
   plan: PlanInput;
 }
 
@@ -25,6 +26,7 @@ export interface StorageBuckets {
   history: { ts: number; costPct: number }[];
   liquidity: { ts: number; reserveUsd: number }[];
   alerts: (RuleAlert & { id: string })[];
+  pending: { owner: string; updatedAt: number; alert: RuleAlert & { id: string }; attempts: number; nextAt: number };
   cooldowns: number;
   authNonces: { nonce: string; expiresAt: number };
 }
@@ -67,7 +69,7 @@ export class PlansStore {
     return this.storage.list('plans').filter((plan) => plan.armed);
   }
 
-  upsertPlan({ owner, mint, hasSgt = false, plan }: PlanUpdate) {
+  upsertPlan({ owner, mint, hasSgt = false, hasUnlimitedPlans = false, plan }: PlanUpdate) {
     return this.storage.transaction(() => {
       const key = `${owner}:${mint}`;
       const previous = this.getPlan(owner, mint);
@@ -76,10 +78,13 @@ export class PlansStore {
       }
       const { fcmToken, ...settings } = plan;
       const { armed } = settings;
-      if (armed && !previous?.armed && !hasSgt) {
+      const unlimited = hasUnlimitedPlans || hasSgt;
+      if (armed && !previous?.armed && !unlimited) {
         const count = this.getPlansForOwner(owner).filter((candidate) => candidate.armed).length;
         if (count >= config.maxPlansFree) {
-          throw new Error(`Free tier supports up to ${config.maxPlansFree} armed plans (Seeker Genesis holders get unlimited)`);
+          throw new Error(
+            `Free tier supports up to ${config.maxPlansFree} armed plans (Seeker Genesis or ${config.minSkrForPro}+ SKR holders get unlimited)`,
+          );
         }
       }
 
@@ -106,6 +111,40 @@ export class PlansStore {
 
   getDeviceToken(owner: string) {
     return this.storage.get('devices', owner) ?? null;
+  }
+
+  recordDemoCost(mint: string, ts: number, costPct: number) {
+    if (!Number.isFinite(costPct)) return;
+    this.storage.transaction(() => {
+      const points = [...this.getCostHistory('demo', mint)];
+      if (points.some(p => Math.floor(p.ts / FIVE_MINUTES_MS) === Math.floor(ts / FIVE_MINUTES_MS))) return;
+      points.push({ ts, costPct });
+      this.storage.put('history', `demo:${mint}`, points.sort((a,b) => a.ts - b.ts).slice(-MAX_HISTORY_POINTS));
+    });
+  }
+
+  claimDeliveries(now: number) {
+    return this.storage.transaction(() => this.storage.list('pending').flatMap(item => {
+      const { owner, alert, updatedAt, attempts, nextAt } = item;
+      const key = `${owner}:${alert.id}`;
+      const plan = this.getPlan(owner, alert.mint);
+      const fcmToken = this.getDeviceToken(owner);
+      if (!plan?.armed || plan.updatedAt !== updatedAt || !fcmToken || now - alert.ts >= 900000) {
+        this.storage.delete('pending', key);
+        return [];
+      }
+      if (nextAt > now) return [];
+      if (attempts >= 3) {
+        this.storage.delete('pending', key);
+        return [];
+      }
+      this.storage.put('pending', key, { ...item, attempts: attempts + 1, nextAt: now + FIVE_MINUTES_MS });
+      return [{ key, alert, fcmToken, openSell: plan.triggerMode === 'AlertAndSell' }];
+    }));
+  }
+
+  acknowledgeDelivery(key: string) {
+    this.storage.delete('pending', key);
   }
 
   getCostHistory(owner: string, mint: string) {
@@ -173,6 +212,11 @@ export class PlansStore {
       }).map((alert) => ({ id: `${mint}-${alert.ruleKey}-${nowMs}`, ...alert }));
 
       for (const alert of alerts) {
+        if (this.getDeviceToken(owner)) {
+          this.storage.put('pending', `${owner}:${alert.id}`, {
+            owner, updatedAt: plan.updatedAt, alert, attempts: 0, nextAt: nowMs,
+          });
+        }
         this.storage.put('cooldowns', `${key}:${alert.ruleKey}`, nowMs);
       }
       if (alerts.length) {

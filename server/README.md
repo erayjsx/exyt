@@ -18,7 +18,7 @@ npm test
 npm run dev
 ```
 
-Wrangler yerelde 3000 portunu ve simüle edilen Durable Object depolamasını kullanır. Android emülatörü varsayılan olarak `http://10.0.2.2:3000` üzerinden bağlanır. Ayarlar için `.env.example` dosyasını örnek al. Yerel `.env` veya `.dev.vars` dosyasına anahtar eklenebilir.
+Wrangler yerelde 3000 portunu ve simüle edilen Durable Object depolamasını kullanır. Android uygulaması varsayılan olarak canlı Worker’a bağlanır. Yerel emülatör için `-PapiBaseUrl=http://10.0.2.2:3000` kullan. Ayarlar için `.env.example` dosyasını örnek al. Yerel `.env` veya `.dev.vars` dosyasına anahtar eklenebilir.
 
 Cron tetikleyicisini yerelde denemek için `npm run dev -- --test-scheduled` çalıştır ve `http://localhost:3000/__scheduled` adresini aç.
 
@@ -36,6 +36,6 @@ Android uygulaması Firebase'deki `exyt-mobile` projesine `app.exitplan.mobile` 
 
 Bildirim izni verildiğinde uygulama cihaz token'ını aktif planla birlikte kaydeder. Mevcut bir plan için Profil'deki **Enable push alerts** seçeneğiyle de bu cihazı kaydedebilirsin.
 
-Plan ve cihaz yazma uçları SIWS oturumu gerektirir. Yerelde `.env` veya `.dev.vars` içine, yayında Worker secret olarak en az 32 baytlık rastgele `AUTH_SECRET` tanımla. Örneğin `openssl rand -hex 32` ile üret. Android, plan kaydederken veya silerken cüzdan imzasını ister ve kısa ömürlü oturumu bellekte saklar.
+Kişisel plan ve alarm okumaları ile plan ve cihaz yazma uçları SIWS oturumu gerektirir. Yerelde `.env` veya `.dev.vars` içine, yayında Worker secret olarak en az 32 baytlık rastgele `AUTH_SECRET` tanımla. Örneğin `openssl rand -hex 32` ile üret. Android, plan kaydederken veya silerken cüzdan imzasını ister ve kısa ömürlü oturumu bellekte saklar.
 
 Çok tokenlı portföyler ve kalabalık cron turları için [Workers alt istek limitlerini](https://developers.cloudflare.com/workers/platform/limits/#subrequests) test et.

@@ -3,20 +3,13 @@ package app.exitplan.mobile.ui.sell
 import android.content.ClipData
 import android.content.ClipboardManager
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,8 +36,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
@@ -85,7 +76,12 @@ internal data class SaleReview(
     val exitCostPct: Double,
     val wallet: String,
     val isDemo: Boolean,
+    val order: app.exitplan.mobile.data.JupiterOrderResponse? = null,
+    val previousOutput: Double? = null,
 )
+
+internal fun formatUsdc(amount: Double): String =
+    "${java.math.BigDecimal.valueOf(amount).stripTrailingZeros().toPlainString()} USDC"
 
 @Composable
 internal fun SaleStatusSheet(
@@ -134,8 +130,13 @@ internal fun SaleStatusSheet(
             }
             SaleSummary {
                 RowItem("Selling ${review.percentage}%", review.tokenAmount)
-                RowItem("Estimated output", "${formatUsd(review.estimatedOutput)} USDC", valueColor = ExitPlanColors.Green)
-                RowItem("Exit cost", formatExitCost(review.exitCostPct), valueColor = exitCostColor(review.exitCostPct))
+                RowItem("Estimated output", formatUsdc(review.estimatedOutput), valueColor = ExitPlanColors.Green)
+                review.order?.let {
+                    RowItem("Minimum output", formatUsdc(it.terms.minimumUsdc))
+                    review.previousOutput?.let { earlier ->
+                        if (earlier != review.estimatedOutput) RowItem("Earlier estimate", formatUsdc(earlier))
+                    }
+                } ?: RowItem("Exit cost", formatExitCost(review.exitCostPct), valueColor = exitCostColor(review.exitCostPct))
                 RowItem("Wallet", review.wallet, showDivider = false)
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -188,49 +189,17 @@ private fun SaleResultFullScreen(
     val toast = LocalToastController.current
     var solscanUrl by remember { mutableStateOf<String?>(null) }
 
-    val tone = when (state) {
-        is SellExecutionState.Confirmed -> if (state.state.equals("accepted", ignoreCase = true)) FeedbackTone.Info else FeedbackTone.Success
-        is SellExecutionState.Failed -> FeedbackTone.Error
-        SellExecutionState.SubmissionUnknown -> FeedbackTone.Warning
-        else -> FeedbackTone.Info
-    }
-
     LaunchedEffect(state::class) {
         if (state is SellExecutionState.Confirmed || state is SellExecutionState.Failed || state is SellExecutionState.SubmissionUnknown) {
             view.triggerHaptic(HapticStyle.Confirm)
         }
     }
 
-    val pulse by rememberInfiniteTransition(label = "sale_result_aura").animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1900, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "pulse",
-    )
-
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(ExitPlanColors.Background),
     ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        tone.foreground.copy(alpha = 0.20f + 0.05f * pulse),
-                        Color.Transparent,
-                    ),
-                    center = Offset(size.width * 0.5f, size.height * 0.25f),
-                    radius = size.width * 0.78f,
-                ),
-                radius = size.width * 0.78f,
-                center = Offset(size.width * 0.5f, size.height * 0.25f),
-            )
-        }
-
         AnimatedContent(
             targetState = state,
             transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(150)) },
@@ -312,7 +281,7 @@ private fun SaleResultFullScreen(
                         Spacer(Modifier.weight(1.2f))
 
                         Text(
-                            text = "${review.tokenAmount} → est. ${formatUsd(review.estimatedOutput)} USDC",
+                            text = "${review.tokenAmount} → est. ${formatUsdc(review.estimatedOutput)}",
                             color = ExitPlanColors.TextMuted,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
@@ -349,17 +318,21 @@ private fun SaleResultFullScreen(
                             Spacer(Modifier.height(36.dp))
                             Box(
                                 modifier = Modifier
-                                    .size(82.dp)
+                                    .size(64.dp)
                                     .graphicsLayer {
                                         scaleX = medallionScale
                                         scaleY = medallionScale
                                     }
                                     .clip(CircleShape)
-                                    .background(tone.background)
-                                    .border(1.5.dp, tone.foreground.copy(alpha = 0.45f), CircleShape),
+                                    .background(if (pending) ExitPlanColors.Primary else ExitPlanColors.Green),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Glyph(if (pending) LineIcon.Refresh else LineIcon.Check, tone.foreground, Modifier.size(36.dp))
+                                Glyph(
+                                    icon = if (pending) LineIcon.Refresh else LineIcon.Check,
+                                    tint = if (pending) Color.White else ExitPlanColors.Background,
+                                    modifier = Modifier.size(30.dp),
+                                    strokeWidth = 2.4f,
+                                )
                             }
 
                             Spacer(Modifier.height(22.dp))
@@ -377,9 +350,9 @@ private fun SaleResultFullScreen(
                                 textAlign = TextAlign.Center,
                             )
 
-                            current.outputUsdc?.let { amount ->
+                            current.outputUsdc?.takeUnless { pending }?.let { amount ->
                                 Text(
-                                    text = "+${formatUsd(amount)} USDC",
+                                    text = "+${formatUsdc(amount)}",
                                     color = ExitPlanColors.Green,
                                     fontSize = 22.sp,
                                     lineHeight = 28.sp,
@@ -405,10 +378,10 @@ private fun SaleResultFullScreen(
 
                             SurfaceCard {
                                 RowItem(if (pending) "Selling" else "Sold", review.tokenAmount)
-                                current.outputUsdc?.let { amount ->
+                                current.outputUsdc?.takeUnless { pending }?.let { amount ->
                                     RowItem(
                                         label = if (review.isDemo) "Simulated proceeds" else "Received",
-                                        value = "${formatUsd(amount)} USDC",
+                                        value = formatUsdc(amount),
                                         valueColor = ExitPlanColors.Green,
                                     )
                                 }
@@ -468,13 +441,12 @@ private fun SaleResultFullScreen(
 
                         Box(
                             modifier = Modifier
-                                .size(82.dp)
+                                .size(64.dp)
                                 .clip(CircleShape)
-                                .background(ExitPlanColors.RedSoftBg)
-                                .border(1.5.dp, ExitPlanColors.Red.copy(alpha = 0.45f), CircleShape),
+                                .background(ExitPlanColors.Red),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Glyph(LineIcon.Warning, ExitPlanColors.Red, Modifier.size(34.dp))
+                            Glyph(LineIcon.Warning, Color.White, Modifier.size(28.dp), strokeWidth = 2.2f)
                         }
 
                         Spacer(Modifier.height(22.dp))
@@ -536,13 +508,12 @@ private fun SaleResultFullScreen(
 
                         Box(
                             modifier = Modifier
-                                .size(82.dp)
+                                .size(64.dp)
                                 .clip(CircleShape)
-                                .background(ExitPlanColors.OrangeSoftBg)
-                                .border(1.5.dp, ExitPlanColors.Orange.copy(alpha = 0.45f), CircleShape),
+                                .background(ExitPlanColors.Orange),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Glyph(LineIcon.Warning, ExitPlanColors.Orange, Modifier.size(34.dp))
+                            Glyph(LineIcon.Warning, ExitPlanColors.Background, Modifier.size(28.dp), strokeWidth = 2.2f)
                         }
 
                         Spacer(Modifier.height(22.dp))
@@ -593,39 +564,37 @@ private fun SaleResultFullScreen(
 private fun SaleProgressSteps(activeStep: Int) {
     val labels = listOf("Quote", "Sign", "Confirm")
     Row(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         labels.forEachIndexed { idx, label ->
             val done = idx < activeStep
             val current = idx == activeStep
-            val bg = when {
-                done -> ExitPlanColors.GreenSoftBg
-                current -> ExitPlanColors.SoftButtonBg
-                else -> ExitPlanColors.Surface
-            }
             val fg = when {
                 done -> ExitPlanColors.Green
-                current -> ExitPlanColors.SoftButtonText
+                current -> ExitPlanColors.TextPrimary
                 else -> ExitPlanColors.TextMuted
             }
+            if (idx > 0) {
+                Box(
+                    modifier = Modifier
+                        .size(3.dp)
+                        .background(ExitPlanColors.Divider, CircleShape),
+                )
+            }
             Row(
-                modifier = Modifier
-                    .clip(ExitPlanShapes.Pill)
-                    .background(bg)
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (done) {
-                    Glyph(LineIcon.Check, fg, Modifier.size(12.dp))
+                    Glyph(LineIcon.Check, fg, Modifier.size(12.dp), strokeWidth = 2.2f)
                 } else {
-                    Box(Modifier.size(6.dp).background(fg, CircleShape))
+                    Box(Modifier.size(5.dp).background(fg, CircleShape))
                 }
                 Text(
                     text = label,
                     color = fg,
-                    fontSize = 11.sp,
+                    fontSize = 12.sp,
                     fontWeight = if (current || done) FontWeight.SemiBold else FontWeight.Medium,
                 )
             }

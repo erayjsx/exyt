@@ -2,6 +2,7 @@ package app.exitplan.mobile.data
 
 import androidx.compose.ui.graphics.Color
 import app.exitplan.mobile.BuildConfig
+import app.exitplan.mobile.ui.model.CostPoint
 import app.exitplan.mobile.ui.model.AlertSeverity
 import app.exitplan.mobile.ui.model.ExitAlert
 import app.exitplan.mobile.ui.model.ExitLadderSlice
@@ -25,7 +26,7 @@ import java.net.URL
 import java.net.URLEncoder
 import kotlin.math.abs
 
-const val EXYT_IDENTITY_URI = "https://exyt.app"
+const val EXYT_IDENTITY_URI = "https://exyt-api.erayjs.workers.dev"
 
 data class WalletSignInProof(val signedMessageBase64: String, val signatureBase64: String)
 typealias WalletSignIn = suspend (SeekerSignInPayload) -> WalletSignInProof
@@ -33,7 +34,7 @@ typealias WalletSignIn = suspend (SeekerSignInPayload) -> WalletSignInProof
 data class JupiterOrderResponse(
     val requestId: String,
     val transactionBase64: String,
-    val outAmountRaw: String,
+    val terms: SwapTerms,
     val expireAt: String?,
     val lastValidBlockHeight: String?,
 )
@@ -53,11 +54,19 @@ data class JupiterExecuteResponse(
 data class PositionsResponse(
     val owner: String,
     val hasSgt: Boolean,
+    val skrDomain: String? = null,
+    val skrBalance: Double = 0.0,
+    val hasUnlimitedPlans: Boolean = hasSgt,
+    val maxPlansFree: Int = 2,
+    val minSkrForPro: Int = 100,
     val positions: List<TokenPosition>,
     val plans: Map<String, ExitPlanConfig>,
     val stale: Boolean,
     val alerts: List<ExitAlert> = emptyList(),
     val fetchedAtMs: Long = System.currentTimeMillis(),
+    val eligibleCount: Int = positions.size,
+    val verified: Boolean = false,
+    val rawJson: String? = null,
 )
 
 data class TokenDetailResponse(
@@ -121,9 +130,18 @@ class ExitPlanApi(
         )
     }
 
+    suspend fun verifyOwnership(owner: String, signIn: WalletSignIn) {
+        getWalletSession(baseUrl, owner, signIn)
+    }
+
+    private fun readToken(owner: String?, url: String) = walletSession?.takeIf {
+        it.owner == owner && it.url == url && it.expiresAt > System.currentTimeMillis()
+    }?.token
+
     suspend fun fetchPositions(owner: String): Result<PositionsResponse> = runCatching {
         val encoded = URLEncoder.encode(owner, "UTF-8")
-        val json = requestJson("GET", "$baseUrl/positions?owner=$encoded", null, readTimeoutMs = 40_000)
+        val url = baseUrl
+        val json = requestJson("GET", "$url/positions?owner=$encoded", null, readToken(owner, url), readTimeoutMs = 40_000)
         parsePositionsPayload(owner, json)
     }
 
@@ -132,8 +150,17 @@ class ExitPlanApi(
         parsePositionsPayload("demo", json)
     }
 
+    fun parseCachedPositions(owner: String, rawJson: String): PositionsResponse? = runCatching {
+        parsePositionsPayload(owner, JSONObject(rawJson))
+    }.getOrNull()
+
     private fun parsePositionsPayload(owner: String, json: JSONObject): PositionsResponse {
         val hasSgt = json.optBoolean("hasSgt", false)
+        val skrDomain = json.nonBlankString("skrDomain")
+        val skrBalance = json.optDouble("skrBalance", 0.0).takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
+        val hasUnlimitedPlans = json.optBoolean("hasUnlimitedPlans", hasSgt)
+        val maxPlansFree = json.optInt("maxPlansFree", 2)
+        val minSkrForPro = json.optInt("minSkrForPro", 100)
         val arr = json.optJSONArray("positions") ?: JSONArray()
         val positions = mutableListOf<TokenPosition>()
         val plans = mutableMapOf<String, ExitPlanConfig>()
@@ -159,45 +186,8 @@ class ExitPlanApi(
                 plans[mint] = parsePlan(mint, planObj)
             }
 
-            val ladderArr = item.optJSONArray("ladder")
-            val parsedLadder = mutableListOf<ExitLadderSlice>()
-            if (ladderArr != null) {
-                for (j in 0 until ladderArr.length()) {
-                    val s = ladderArr.getJSONObject(j)
-                    parsedLadder.add(
-                        ExitLadderSlice(
-                            pct = s.optInt("pct", 100),
-                            exitCostPct = s.optDouble("exitCostPct", cost100),
-                            proceedsUsd = s.optDouble("proceedsUsd", proceeds),
-                        ),
-                    )
-                }
-            }
-
-            val historyArr = item.optJSONArray("exitCostHistory24h")
-            val parsedHistory = mutableListOf<Double>()
-            if (historyArr != null) {
-                for (j in 0 until historyArr.length()) {
-                    parsedHistory.add(historyArr.optDouble(j, cost100))
-                }
-            }
-
-            val secObj = item.optJSONObject("security")
-            val security = if (secObj != null) {
-                TokenSecurityInfo(
-                    mintAuthorityActive = secObj.optBoolean("mintAuthorityActive", false),
-                    freezeAuthorityActive = secObj.optBoolean("freezeAuthorityActive", false),
-                    isHoneypot = secObj.optBoolean("isHoneypot", false),
-                    gtScore = secObj.optInt("gtScore", 70),
-                )
-            } else {
-                TokenSecurityInfo(
-                    mintAuthorityActive = false,
-                    freezeAuthorityActive = false,
-                    isHoneypot = false,
-                    gtScore = 70,
-                )
-            }
+            val parsedLadder = parseLadder(item)
+            val security = parseSecurity(item)
 
             positions.add(
                 TokenPosition(
@@ -215,13 +205,13 @@ class ExitPlanApi(
                     exitProceedsUsd = proceeds,
                     exitCost100Pct = cost100,
                     poolLiquidityUsd = item.optDouble("poolLiquidityUsd", 0.0),
-                    liquidityChange6hPct = item.optDouble("liquidityChange6hPct", 0.0),
+                    liquidityChange6hPct = item.optDouble("liquidityChange6hPct", Double.NaN),
                     buys1h = item.optInt("buys1h", 0),
                     sells1h = item.optInt("sells1h", 0),
-                    top10HoldersPct = item.optDouble("top10HoldersPct", 0.0),
+                    top10HoldersPct = item.optDouble("top10HoldersPct", Double.NaN),
                     security = security,
-                    ladder = if (parsedLadder.isNotEmpty()) parsedLadder else synthesizeFallbackLadder(proceeds, cost100),
-                    exitCostHistory24h = if (parsedHistory.size >= 2) parsedHistory else listOf(cost100, cost100),
+                    ladder = parsedLadder,
+                    history = parseHistory(item),
                     hasActiveAlert = item.optBoolean("hasActiveAlert", false),
                 ),
             )
@@ -232,11 +222,19 @@ class ExitPlanApi(
         return PositionsResponse(
             owner = owner,
             hasSgt = hasSgt,
+            skrDomain = skrDomain,
+            skrBalance = skrBalance,
+            hasUnlimitedPlans = hasUnlimitedPlans,
+            maxPlansFree = maxPlansFree,
+            minSkrForPro = minSkrForPro,
             positions = positions,
             plans = plans,
             stale = anyStale,
             alerts = parsedAlerts,
             fetchedAtMs = json.optLong("fetchedAt", System.currentTimeMillis()),
+            eligibleCount = json.optInt("eligibleCount", positions.size),
+            verified = json.optBoolean("verified"),
+            rawJson = if (json.optBoolean("verified")) null else json.toString(),
         )
     }
 
@@ -248,11 +246,12 @@ class ExitPlanApi(
     ): Result<TokenDetailResponse> = runCatching {
         val encodedMint = URLEncoder.encode(mint, "UTF-8")
         val query = when {
-            isDemo -> "?demo=1"
+            isDemo -> "?demo=1" + (existing?.let { "&demoRaw=${it.rawBalance}" } ?: "")
             !owner.isNullOrBlank() -> "?owner=${URLEncoder.encode(owner, "UTF-8")}"
             else -> ""
         }
-        val json = requestJson("GET", "$baseUrl/token/$encodedMint$query", null)
+        val url = baseUrl
+        val json = requestJson("GET", "$url/token/$encodedMint$query", null, readToken(owner, url))
 
         val symbol = json.optString("symbol", existing?.symbol ?: mint.take(4))
         val name = json.optString("name", existing?.name ?: symbol)
@@ -263,43 +262,11 @@ class ExitPlanApi(
         val decimals = json.optInt("decimals", existing?.decimals ?: 6)
         val cgValue = balanceTokens * priceUsd
 
-        val ladderArr = json.optJSONArray("ladder") ?: JSONArray()
-        val parsedLadder = mutableListOf<ExitLadderSlice>()
-        for (i in 0 until ladderArr.length()) {
-            val s = ladderArr.getJSONObject(i)
-            parsedLadder.add(
-                ExitLadderSlice(
-                    pct = s.optInt("pct", 100),
-                    exitCostPct = s.optDouble("exitCostPct", 0.0),
-                    proceedsUsd = s.optDouble("proceedsUsd", 0.0),
-                ),
-            )
-        }
-        val slice100 = parsedLadder.lastOrNull()
-        val proceeds100 = slice100?.proceedsUsd ?: existing?.exitProceedsUsd ?: 0.0
-        val cost100 = slice100?.exitCostPct ?: existing?.exitCost100Pct ?: 0.0
-
-        val historyArr = json.optJSONArray("exitCostHistory24h") ?: JSONArray()
-        val history = mutableListOf<Double>()
-        for (i in 0 until historyArr.length()) {
-            history.add(historyArr.optDouble(i, cost100))
-        }
-        if (history.size < 2) {
-            history.clear()
-            history.addAll(existing?.exitCostHistory24h ?: listOf(cost100, cost100))
-        }
-
-        val secObj = json.optJSONObject("security")
-        val security = if (secObj != null) {
-            TokenSecurityInfo(
-                mintAuthorityActive = secObj.optBoolean("mintAuthorityActive", false),
-                freezeAuthorityActive = secObj.optBoolean("freezeAuthorityActive", false),
-                isHoneypot = secObj.optBoolean("isHoneypot", false),
-                gtScore = secObj.optInt("gtScore", 70),
-            )
-        } else {
-            existing?.security ?: TokenSecurityInfo(false, false, false, 70)
-        }
+        val parsedLadder = parseLadder(json)
+        val slice100 = parsedLadder.find { it.pct == 100 }
+        val proceeds100 = slice100?.proceedsUsd ?: 0.0
+        val cost100 = slice100?.exitCostPct ?: 0.0
+        val security = parseSecurity(json)
 
         val planObj = json.optJSONObject("plan")
         val plan = planObj?.let { parsePlan(mint, it) }
@@ -319,13 +286,13 @@ class ExitPlanApi(
             exitProceedsUsd = proceeds100,
             exitCost100Pct = cost100,
             poolLiquidityUsd = json.optDouble("poolLiquidityUsd", existing?.poolLiquidityUsd ?: 0.0),
-            liquidityChange6hPct = json.optDouble("liquidityChange6hPct", existing?.liquidityChange6hPct ?: 0.0),
+            liquidityChange6hPct = json.optDouble("liquidityChange6hPct", Double.NaN),
             buys1h = json.optInt("buys1h", existing?.buys1h ?: 0),
             sells1h = json.optInt("sells1h", existing?.sells1h ?: 0),
-            top10HoldersPct = json.optDouble("top10HoldersPct", existing?.top10HoldersPct ?: 0.0),
+            top10HoldersPct = json.optDouble("top10HoldersPct", Double.NaN),
             security = security,
-            ladder = if (parsedLadder.isNotEmpty()) parsedLadder else existing?.ladder ?: synthesizeFallbackLadder(proceeds100, cost100),
-            exitCostHistory24h = history,
+            ladder = parsedLadder,
+            history = parseHistory(json),
             hasActiveAlert = existing?.hasActiveAlert ?: false,
         )
 
@@ -338,7 +305,9 @@ class ExitPlanApi(
 
     suspend fun fetchAlerts(owner: String): Result<List<ExitAlert>> = runCatching {
         val encoded = URLEncoder.encode(owner, "UTF-8")
-        val json = requestJson("GET", "$baseUrl/alerts?owner=$encoded", null)
+        val url = baseUrl
+        val token = readToken(owner, url) ?: return@runCatching emptyList()
+        val json = requestJson("GET", "$url/alerts?owner=$encoded", null, token)
         val arr = json.optJSONArray("alerts") ?: JSONArray()
         parseAlertsArray(arr)
     }
@@ -389,10 +358,20 @@ class ExitPlanApi(
                     ?: "Jupiter could not prepare a swap for this amount.",
             )
         }
+        val terms = SwapTerms(
+            inputMint = json.getString("inputMint"),
+            outputMint = json.getString("outputMint"),
+            amount = json.getString("inAmount"),
+            taker = json.getString("taker"),
+            output = json.getString("outAmount").toLong(),
+            minimum = json.getString("otherAmountThreshold").toLong(),
+            receivedAt = System.currentTimeMillis(),
+        )
+        check(terms.matches(inputMint, amountRaw, taker)) { "Unexpected swap terms. Refresh the quote." }
         JupiterOrderResponse(
             requestId = requestId,
             transactionBase64 = tx,
-            outAmountRaw = json.optString("outAmount", json.optString("outputAmount", "0")),
+            terms = terms,
             expireAt = json.nonBlankString("expireAt"),
             lastValidBlockHeight = json.nonBlankString("lastValidBlockHeight"),
         )
@@ -525,7 +504,7 @@ class ExitPlanApi(
             val version = payload.getString("version")
             val statement = payload.getString("statement")
             check(payload.getString("address") == owner && uri == EXYT_IDENTITY_URI &&
-                domain == "exyt.app" && chain == "solana:mainnet" && version == "1" &&
+                domain == EXYT_IDENTITY_URI.removePrefix("https://") && chain == "solana:mainnet" && version == "1" &&
                 statement == "Sign in to exyt to manage your exit plans and notifications."
             ) { "Unexpected wallet verification request." }
 
@@ -583,13 +562,41 @@ class ExitPlanApi(
         )
     }
 
-    private fun synthesizeFallbackLadder(proceeds100: Double, cost100: Double): List<ExitLadderSlice> =
-        listOf(
-            ExitLadderSlice(10, (cost100 * 0.2).coerceAtLeast(0.0), proceeds100 * 0.10),
-            ExitLadderSlice(25, (cost100 * 0.4).coerceAtLeast(0.0), proceeds100 * 0.25),
-            ExitLadderSlice(50, (cost100 * 0.65).coerceAtLeast(0.0), proceeds100 * 0.50),
-            ExitLadderSlice(100, cost100, proceeds100),
+    private fun parseLadder(item: JSONObject): List<ExitLadderSlice> {
+        val rows = item.optJSONArray("ladder") ?: return emptyList()
+        return List(rows.length()) { index ->
+            val row = rows.getJSONObject(index)
+            val cost = row.optDouble("exitCostPct", Double.NaN)
+            val usdc = row.optDouble("proceedsUsdc", 0.0)
+            val usd = row.optDouble("proceedsUsd", 0.0)
+            ExitLadderSlice(
+                pct = row.getInt("pct"),
+                exitCostPct = cost.takeIf { it.isFinite() } ?: 0.0,
+                proceedsUsd = usd,
+                proceedsUsdc = usdc,
+                quoteAvailable = row.optBoolean("quoteAvailable") && cost.isFinite() &&
+                    usdc.isFinite() && usdc > 0 && usd.isFinite() && usd > 0,
+            )
+        }
+    }
+
+    private fun parseHistory(item: JSONObject): List<CostPoint> {
+        val rows = item.optJSONArray("history") ?: return emptyList()
+        return List(rows.length()) { i ->
+            val row = rows.getJSONObject(i)
+            CostPoint(row.getLong("ts"), row.getDouble("costPct"))
+        }
+    }
+
+    private fun parseSecurity(item: JSONObject): TokenSecurityInfo {
+        val data = item.optJSONObject("security")
+        return TokenSecurityInfo(
+            data?.opt("mintAuthorityActive") as? Boolean,
+            data?.opt("freezeAuthorityActive") as? Boolean,
+            data?.opt("isHoneypot") as? Boolean,
+            (data?.opt("gtScore") as? Number)?.toInt(),
         )
+    }
 
     private fun formatTimeAgo(deltaMs: Long): String {
         val mins = (deltaMs.coerceAtLeast(0L) / 60_000L)

@@ -54,6 +54,8 @@ test('SIWS proves wallet ownership once and protects plan and device writes', as
   const issued = await request('/auth/challenge', 'POST', { owner: wallet.owner });
   assert.equal(issued.status, 200);
   const challenge = await issued.json<Challenge>();
+  assert.equal(challenge.payload.uri, 'https://exyt-api.erayjs.workers.dev');
+  assert.equal(challenge.payload.domain, 'exyt-api.erayjs.workers.dev');
   const wrongProof = makeProof(otherWallet, challenge);
   assert.equal((await request('/auth/verify', 'POST', wrongProof)).status, 401);
 
@@ -70,6 +72,9 @@ test('SIWS proves wallet ownership once and protects plan and device writes', as
   assert.equal((await request('/devices', 'POST', { owner: wallet.owner, fcmToken: 'test' }, token)).status, 200);
   assert.equal(store.getDeviceToken(wallet.owner), 'test');
 
+  assert.equal((await request(`/alerts?owner=${wallet.owner}`, 'GET')).status, 401);
+  assert.equal((await request(`/alerts?owner=${otherWallet.owner}`, 'GET', undefined, token)).status, 403);
+  assert.equal((await request(`/alerts?owner=${wallet.owner}`, 'GET', undefined, token)).status, 200);
   const planPath = `/plans/${otherWallet.owner}`;
   assert.equal((await request(planPath, 'PUT', { owner: otherWallet.owner }, token)).status, 403);
   for (const invalid of [

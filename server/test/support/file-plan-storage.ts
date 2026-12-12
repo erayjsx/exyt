@@ -5,7 +5,7 @@ import type { PlanStorageAdapter, StorageBuckets } from '../../src/storage/plans
 type PlanState = { [K in keyof StorageBuckets]: Record<string, StorageBuckets[K]> };
 
 export function emptyPlanState(): PlanState {
-  return { plans: {}, devices: {}, history: {}, liquidity: {}, alerts: {}, cooldowns: {}, authNonces: {} };
+  return { pending: {}, plans: {}, devices: {}, history: {}, liquidity: {}, alerts: {}, cooldowns: {}, authNonces: {} };
 }
 
 export class FilePlanStorage implements PlanStorageAdapter {

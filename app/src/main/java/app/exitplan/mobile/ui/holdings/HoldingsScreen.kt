@@ -3,7 +3,6 @@ package app.exitplan.mobile.ui.holdings
 import android.content.ClipData
 import android.content.ClipboardManager
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -26,10 +26,10 @@ import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
@@ -56,6 +56,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -104,6 +105,7 @@ enum class HomeTab(val route: String, val label: String, val icon: LineIcon) {
 fun HomeTopBar(
     walletState: WalletUiState,
     isDemoMode: Boolean = false,
+    skrDomain: String? = null,
     onWalletClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -168,6 +170,7 @@ fun HomeTopBar(
                 text = when {
                     walletState.isLoading -> "Working…"
                     isDemoMode -> "Demo"
+                    !skrDomain.isNullOrBlank() -> skrDomain
                     address != null -> "${address.take(4)}…${address.takeLast(4)}"
                     else -> "Connect wallet"
                 },
@@ -175,6 +178,9 @@ fun HomeTopBar(
                 fontSize = 12.sp,
                 lineHeight = 16.sp,
                 fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 136.dp),
             )
             Glyph(
                 icon = LineIcon.ChevronDown,
@@ -224,6 +230,7 @@ fun HomeTabContent(
     plans: Map<String, ExitPlanConfig>,
     latestAlert: ExitAlert?,
     isSampleData: Boolean,
+    eligibleCount: Int = positions.size,
     isStale: Boolean,
     statusNotice: String?,
     isInitialLoading: Boolean = false,
@@ -242,12 +249,13 @@ fun HomeTabContent(
     var showBalance by rememberSaveable { mutableStateOf(true) }
     var highestCostFirst by rememberSaveable { mutableStateOf(true) }
 
-    val totalCoinGeckoUsd = remember(positions) { positions.sumOf { it.coinGeckoValueUsd } }
-    val totalExitProceedsUsd = remember(positions) { positions.sumOf { it.exitProceedsUsd } }
+    val quoted = positions.filter { it.hasQuote }
+    val totalCoinGeckoUsd = remember(positions) { quoted.sumOf { it.coinGeckoValueUsd } }
+    val totalExitProceedsUsd = remember(positions) { quoted.sumOf { it.exitProceedsUsd } }
     val totalExitCostPct = remember(totalCoinGeckoUsd, totalExitProceedsUsd) {
         if (totalCoinGeckoUsd > 0) ((totalCoinGeckoUsd - totalExitProceedsUsd) / totalCoinGeckoUsd) * 100.0 else 0.0
     }
-    val primaryToken = remember(positions) { positions.maxByOrNull { it.exitCost100Pct } }
+    val primaryToken = remember(positions) { quoted.maxByOrNull { it.exitCost100Pct } }
 
     PullToRefreshBox(
         isRefreshing = isRefreshing,
@@ -277,7 +285,7 @@ fun HomeTabContent(
         ) {
             if (!isInitialLoading && (positions.isEmpty() || hasPortfolioLoadError)) {
                 Text(
-                    text = "If you sold everything now",
+                    text = "Exit estimate · ${quoted.size}/${maxOf(eligibleCount, positions.size)} quoted",
                     color = ExitPlanColors.TextSecondary,
                     fontSize = 13.sp,
                     lineHeight = 18.sp,
@@ -323,7 +331,7 @@ fun HomeTabContent(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "If you sold everything now",
+                            text = "Exit estimate · ${quoted.size}/${maxOf(eligibleCount, positions.size)} quoted",
                             color = ExitPlanColors.TextSecondary,
                             fontSize = 13.sp,
                             lineHeight = 18.sp,
@@ -363,6 +371,8 @@ fun HomeTabContent(
                             .width(175.dp)
                             .height(16.dp),
                     )
+                } else if (quoted.isEmpty()) {
+                    Text("No available quotes", color = ExitPlanColors.TextSecondary)
                 } else {
                     SplitUsdAmount(
                         amountUsd = totalExitProceedsUsd,
@@ -376,6 +386,7 @@ fun HomeTabContent(
                             append(" · exit cost ")
                             withStyle(SpanStyle(color = exitCostColor(totalExitCostPct), fontWeight = FontWeight.SemiBold)) {
                                 append(formatExitCost(totalExitCostPct))
+                                if (showBalance) append(" (${formatUsd((totalCoinGeckoUsd - totalExitProceedsUsd).coerceAtLeast(0.0))})")
                             }
                         },
                         modifier = Modifier.padding(top = 3.dp),
@@ -534,6 +545,7 @@ fun WalletAccountSheet(
     address: String?,
     isDemoMode: Boolean,
     hasSgt: Boolean,
+    skrDomain: String? = null,
     isLoading: Boolean,
     onDismiss: () -> Unit,
     onConnect: () -> Unit,
@@ -570,11 +582,13 @@ fun WalletAccountSheet(
             HorizontalDivider(color = ExitPlanColors.Divider.copy(alpha = 0.75f))
 
             if (address != null) {
+                val liveSkr = skrDomain?.takeUnless { isDemoMode }
+                val shortAddr = "${address.take(6)}…${address.takeLast(6)}"
                 SheetListItem(
                     icon = LineIcon.Wallet,
                     iconTint = if (!isDemoMode) ExitPlanColors.Green else ExitPlanColors.TextSecondary,
-                    title = if (hasSgt) "Seeker Wallet · Genesis" else "Seeker Wallet",
-                    subtitle = "${address.take(6)}…${address.takeLast(6)}",
+                    title = liveSkr ?: if (hasSgt) "Seeker Wallet · Genesis" else "Seeker Wallet",
+                    subtitle = if (liveSkr != null && hasSgt) "$shortAddr · Genesis" else shortAddr,
                     hapticStyle = HapticStyle.Tick,
                     trailing = if (!isDemoMode) {
                         {
@@ -607,7 +621,7 @@ fun WalletAccountSheet(
                 icon = LineIcon.Eye,
                 iconTint = if (isDemoMode) ExitPlanColors.SoftButtonText else ExitPlanColors.TextSecondary,
                 title = "Demo wallet",
-                subtitle = "Live quotes · read-only",
+                subtitle = "demo.skr · Live quotes · read-only",
                 showDivider = false,
                 hapticStyle = HapticStyle.Tick,
                 trailing = if (isDemoMode) {
@@ -713,7 +727,7 @@ fun BackendUrlSheet(
                 lineHeight = 17.sp,
             )
 
-            OutlinedTextField(
+            TextField(
                 value = urlInput,
                 onValueChange = {
                     urlInput = it
@@ -721,12 +735,14 @@ fun BackendUrlSheet(
                     statusOk = null
                 },
                 singleLine = true,
-                placeholder = { Text("http://192.168.1.20:3000", color = ExitPlanColors.TextMuted) },
-                colors = OutlinedTextFieldDefaults.colors(
+                shape = ExitPlanShapes.Card,
+                placeholder = { Text("https://exyt-api.erayjs.workers.dev", color = ExitPlanColors.TextMuted) },
+                colors = TextFieldDefaults.colors(
                     focusedTextColor = ExitPlanColors.TextPrimary,
                     unfocusedTextColor = ExitPlanColors.TextPrimary,
-                    focusedBorderColor = ExitPlanColors.Primary,
-                    unfocusedBorderColor = ExitPlanColors.Divider,
+                    focusedIndicatorColor = Color.Transparent,
+                    unfocusedIndicatorColor = Color.Transparent,
+                    disabledIndicatorColor = Color.Transparent,
                     focusedContainerColor = ExitPlanColors.Background,
                     unfocusedContainerColor = ExitPlanColors.Background,
                 ),
@@ -895,15 +911,15 @@ private fun TokenTable(
                         }
                     }
                     Text(
-                        text = formatExitCost(token.exitCost100Pct),
+                        text = if (token.hasQuote) formatExitCost(token.exitCost100Pct) else "No quote",
                         modifier = Modifier.weight(0.95f),
-                        color = exitCostColor(token.exitCost100Pct),
+                        color = if (token.hasQuote) exitCostColor(token.exitCost100Pct) else ExitPlanColors.TextSecondary,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold,
                         textAlign = TextAlign.Center,
                     )
                     Text(
-                        text = if (showBalance) formatUsd(token.exitProceedsUsd) else "••••",
+                        text = if (!token.hasQuote) "—" else if (showBalance) formatUsd(token.exitProceedsUsd) else "••••",
                         modifier = Modifier.weight(1f),
                         color = ExitPlanColors.TextPrimary,
                         fontSize = 14.sp,

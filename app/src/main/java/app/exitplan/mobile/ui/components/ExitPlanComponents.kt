@@ -14,7 +14,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -445,8 +444,7 @@ fun TokenBadge(
         modifier = Modifier
             .size(size)
             .clip(CircleShape)
-            .background(backgroundColor)
-            .border(1.dp, ExitPlanColors.Divider.copy(alpha = 0.6f), CircleShape),
+            .background(backgroundColor),
         contentAlignment = Alignment.Center,
     ) {
         val loaded = bitmap
@@ -667,10 +665,11 @@ fun CoinGeckoApiLogo(
     modifier: Modifier = Modifier,
     height: Dp = 16.dp,
 ) {
+    val links = androidx.compose.ui.platform.LocalUriHandler.current
     Image(
         painter = painterResource(R.drawable.coingecko_logo),
         contentDescription = "CoinGecko API",
-        modifier = modifier.height(height),
+        modifier = modifier.height(height).clickable { links.openUri("https://www.coingecko.com/en/api") },
         contentScale = ContentScale.Fit,
     )
 }
@@ -680,10 +679,11 @@ fun GeckoTerminalLogo(
     modifier: Modifier = Modifier,
     height: Dp = 14.dp,
 ) {
+    val links = androidx.compose.ui.platform.LocalUriHandler.current
     Image(
         painter = painterResource(R.drawable.geckoterminal_logo),
         contentDescription = "GeckoTerminal",
-        modifier = modifier.height(height),
+        modifier = modifier.height(height).clickable { links.openUri("https://www.geckoterminal.com/") },
         contentScale = ContentScale.Fit,
     )
 }
@@ -693,7 +693,10 @@ fun PoweredByFooter(
     modifier: Modifier = Modifier,
     compact: Boolean = false,
 ) {
-    val imageWidth = modifier.widthIn(max = 200.dp).fillMaxWidth()
+    val links = androidx.compose.ui.platform.LocalUriHandler.current
+    val imageWidth = modifier.clickable(onClickLabel = "CoinGecko API") {
+        links.openUri("https://www.coingecko.com/en/api")
+    }.widthIn(max = 200.dp).fillMaxWidth()
     Image(
         painter = painterResource(R.drawable.ic_splash_branding),
         contentDescription = "Powered by CoinGecko API and Seeker",
@@ -706,8 +709,11 @@ fun PoweredByFooter(
 
 @Composable
 fun ContentPoweredByFooter(modifier: Modifier = Modifier) {
-    Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+    val links = androidx.compose.ui.platform.LocalUriHandler.current
+    Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         PoweredByFooter(compact = true)
+        Text("On-chain data by GeckoTerminal ↗", fontSize = 12.sp, color = ExitPlanColors.TextSecondary,
+            modifier = Modifier.clickable { links.openUri("https://www.geckoterminal.com/") }.padding(8.dp))
     }
 }
 

@@ -47,3 +47,35 @@ test('Jupiter orders exclude RFQ and execution keeps the original block height',
     requestId: 'fixture-order', signedTransaction: 'AAAA', lastValidBlockHeight: '12345', fetchImpl: submitFetch,
   });
 });
+
+test('invalid .skr domain and address resolution inputs return 400 before RPC', async () => {
+  async function post(path: string, body: unknown) {
+    return app.request(path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  }
+
+  for (const domain of ['', '   ', 'sub.alice.skr', 'alice.sol', '.skr']) {
+    const res = await post('/skr/resolve-domain', { domain });
+    assert.equal(res.status, 400, `expected 400 for domain "${domain}"`);
+  }
+
+  for (const badAddress of ['', 'not-a-solana-address', 123, null]) {
+    const res = await post('/skr/resolve-address', { address: badAddress });
+    assert.equal(res.status, 400, `expected 400 for address "${String(badAddress)}"`);
+  }
+});
+
+test('missing or unrelated pool metadata never proves revoked authorities', async () => {
+  const { getTokenSecurity } = await import('../src/services/coingecko.ts');
+  const missing = await getTokenSecurity('missing', null, async () => new Response('', { status: 403 }));
+  assert.equal(missing.mintAuthorityActive, null);
+  assert.equal(missing.gtScore, null);
+  const info = async () => Response.json({ data: [{ attributes: { address: 'Exact', mint_authority: 'no', freeze_authority: 'yes' } }] });
+  assert.equal((await getTokenSecurity('exact', 'pool', info)).freezeAuthorityActive, null);
+  const match = await getTokenSecurity('Exact', 'pool', info);
+  assert.equal(match.mintAuthorityActive, false);
+  assert.equal(match.freezeAuthorityActive, true);
+});

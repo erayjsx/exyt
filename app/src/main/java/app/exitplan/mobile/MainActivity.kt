@@ -62,7 +62,6 @@ class MainActivity : ComponentActivity() {
                 ExitPlanApp(
                     walletState = state,
                     onConnect = { viewModel.connect(this) },
-                    onSignMessage = { viewModel.signMessage(this, "Hello from exyt!") },
                     onVerifyWallet = { payload -> viewModel.verifyWallet(this, payload) },
                     onSignTransaction = { unsignedTx -> viewModel.signTransactionBase64(this, unsignedTx) },
                     onDisconnect = { viewModel.disconnect() },
@@ -111,7 +110,7 @@ class MainActivity : ComponentActivity() {
                 val mint = uri.getQueryParameter("mint")
                 val pct = uri.getQueryParameter("pct")?.toIntOrNull() ?: 25
                 val reason = uri.getQueryParameter("reason")
-                if (!mint.isNullOrBlank()) return PendingDeepLink.Sell(mint, pct, reason)
+                if (!mint.isNullOrBlank()) return PendingDeepLink.Sell(mint, pct, reason, intent.getBooleanExtra("demoPreview", false))
             }
         }
         val extraMint = intent?.getStringExtra("mint")

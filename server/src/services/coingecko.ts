@@ -2,7 +2,11 @@ import { config } from '../config.ts';
 import { resilientFetch } from '../lib/http.ts';
 
 type NumericValue = string | number | null;
-type Resource<Attributes> = { attributes?: Attributes };
+type Resource<Attributes> = {
+  id?: string;
+  attributes?: Attributes;
+  relationships?: { top_pools?: { data?: { id?: string }[] } };
+};
 
 interface PoolAttributes {
   address?: string;
@@ -11,11 +15,24 @@ interface PoolAttributes {
 }
 
 interface TokenOverviewAttributes {
+  address?: string;
   symbol?: string;
   name?: string;
   image_url?: string;
   price_usd?: NumericValue;
   total_reserve_in_usd?: NumericValue;
+}
+
+export interface TokenOverviewResult {
+  stale: boolean;
+  symbol: string | null;
+  name: string | null;
+  imageUrl: string | null;
+  priceUsd: number;
+  topPoolAddress: string | null;
+  reserveUsd: number;
+  buys1h: number;
+  sells1h: number;
 }
 
 interface Holder {
@@ -40,7 +57,15 @@ interface MarketResponse<T> {
 }
 
 const cache = new Map<string, { data: unknown; fetchedAt: number }>();
+const inFlight = new Map<string, Promise<MarketResponse<unknown>>>();
 const MAX_CACHE_ENTRIES = 512;
+
+function setCacheEntry(cacheKey: string, data: unknown) {
+  cache.delete(cacheKey);
+  cache.set(cacheKey, { data, fetchedAt: Date.now() });
+  const oldest = cache.keys().next().value;
+  if (cache.size > MAX_CACHE_ENTRIES && oldest !== undefined) cache.delete(oldest);
+}
 
 function buildOnchainRequest(subpath: string): { url: string; headers: HeadersInit } {
   if (config.coingeckoPlan === 'pro' && config.coingeckoApiKey) {
@@ -73,26 +98,33 @@ async function cachedFetchJson<T>(
   if (entry && now - entry.fetchedAt < ttlMs) {
     return { data: entry.data as T, stale: false };
   }
+  const existingInFlight = fetchImpl === fetch ? inFlight.get(cacheKey) : undefined;
+  if (existingInFlight) return existingInFlight as Promise<MarketResponse<T>>;
+
   const fallback = entry && now - entry.fetchedAt < ttlMs * 5 ? entry.data as T : null;
 
-  const { url, headers } = requestBuilder();
-  try {
-    const res = await resilientFetch(url, { headers }, { timeoutMs: 8_000, retries: 2, fetchImpl });
-    if (res.status === 401 || res.status === 403) {
-      return { data: fallback, stale: true, planRestricted: true };
+  const task = (async (): Promise<MarketResponse<T>> => {
+    const { url, headers } = requestBuilder();
+    try {
+      const res = await resilientFetch(url, { headers }, { timeoutMs: 8_000, retries: 2, fetchImpl });
+      if (res.status === 401 || res.status === 403) {
+        return { data: fallback, stale: true, planRestricted: true };
+      }
+      if (!res.ok) {
+        throw new Error(`CoinGecko HTTP ${res.status}`);
+      }
+      const json = await res.json<T>();
+      setCacheEntry(cacheKey, json);
+      return { data: json, stale: false };
+    } catch (err) {
+      return { data: fallback, stale: true, error: err instanceof Error ? err.message : String(err) };
     }
-    if (!res.ok) {
-      throw new Error(`CoinGecko HTTP ${res.status}`);
-    }
-    const json = await res.json<T>();
-    cache.delete(cacheKey);
-    cache.set(cacheKey, { data: json, fetchedAt: Date.now() });
-    const oldest = cache.keys().next().value;
-    if (cache.size > MAX_CACHE_ENTRIES && oldest !== undefined) cache.delete(oldest);
-    return { data: json, stale: false };
-  } catch (err) {
-    return { data: fallback, stale: true, error: err instanceof Error ? err.message : String(err) };
-  }
+  })();
+
+  if (fetchImpl !== fetch) return task;
+  const tracked = task.finally(() => inFlight.delete(cacheKey));
+  inFlight.set(cacheKey, tracked as Promise<MarketResponse<unknown>>);
+  return tracked;
 }
 
 function sanitizeImageUrl(raw: unknown) {
@@ -103,7 +135,28 @@ function sanitizeImageUrl(raw: unknown) {
   return trimmed;
 }
 
-export async function getTokenOverview(mint: string, fetchImpl = fetch) {
+function parseOverviewResource(
+  token: Resource<TokenOverviewAttributes> | undefined,
+  includedPools: Resource<PoolAttributes>[],
+  stale: boolean,
+): TokenOverviewResult {
+  const attrs = token?.attributes;
+  const topPool = includedPools[0];
+  const tx1h = topPool?.attributes?.transactions?.h1 || {};
+  return {
+    stale,
+    symbol: attrs?.symbol || null,
+    name: attrs?.name || null,
+    imageUrl: sanitizeImageUrl(attrs?.image_url),
+    priceUsd: Number(attrs?.price_usd || 0),
+    topPoolAddress: topPool?.attributes?.address || null,
+    reserveUsd: Number(topPool?.attributes?.reserve_in_usd || attrs?.total_reserve_in_usd || 0),
+    buys1h: Number(tx1h.buys || 0),
+    sells1h: Number(tx1h.sells || 0),
+  };
+}
+
+export async function getTokenOverview(mint: string, fetchImpl = fetch): Promise<TokenOverviewResult> {
   const res = await cachedFetchJson<{
     data?: Resource<TokenOverviewAttributes>;
     included?: Resource<PoolAttributes>[];
@@ -113,18 +166,75 @@ export async function getTokenOverview(mint: string, fetchImpl = fetch) {
     () => buildOnchainRequest(`/networks/solana/tokens/${mint}?include=top_pools`),
     fetchImpl,
   );
-  const attrs = res.data?.data?.attributes;
   const includedPools = Array.isArray(res.data?.included) ? res.data.included : [];
-  const topPool = includedPools[0];
-  return {
-    stale: res.stale,
-    symbol: attrs?.symbol || null,
-    name: attrs?.name || null,
-    imageUrl: sanitizeImageUrl(attrs?.image_url),
-    priceUsd: Number(attrs?.price_usd || 0),
-    topPoolAddress: topPool?.attributes?.address || null,
-    reserveUsd: Number(topPool?.attributes?.reserve_in_usd || attrs?.total_reserve_in_usd || 0),
-  };
+  return parseOverviewResource(res.data?.data, includedPools, res.stale);
+}
+
+/**
+ * Fetches CoinGecko onchain token overviews + top pools for up to 30 mints in a
+ * single HTTP request and warms the per-token cache for instant detail views.
+ */
+export async function getTokenOverviewsBatch(
+  mints: readonly string[],
+  fetchImpl = fetch,
+): Promise<Map<string, TokenOverviewResult>> {
+  const results = new Map<string, TokenOverviewResult>();
+  const missing: string[] = [];
+  const now = Date.now();
+
+  for (const mint of mints) {
+    const cached = cache.get(`token:${mint}`);
+    if (cached && now - cached.fetchedAt < 60_000) {
+      const payload = cached.data as {
+        data?: Resource<TokenOverviewAttributes>;
+        included?: Resource<PoolAttributes>[];
+      };
+      results.set(
+        mint,
+        parseOverviewResource(payload?.data, Array.isArray(payload?.included) ? payload.included : [], false),
+      );
+    } else if (!missing.includes(mint)) {
+      missing.push(mint);
+    }
+  }
+
+  for (let i = 0; i < missing.length; i += 30) {
+    const chunk = missing.slice(i, i + 30);
+    const { url, headers } = buildOnchainRequest(
+      `/networks/solana/tokens/multi/${chunk.join(',')}?include=top_pools`,
+    );
+    try {
+      const res = await resilientFetch(url, { headers }, { timeoutMs: 8_000, retries: 1, fetchImpl });
+      if (!res.ok) throw new Error(`CoinGecko batch HTTP ${res.status}`);
+      const json = await res.json<{
+        data?: Resource<TokenOverviewAttributes>[];
+        included?: Resource<PoolAttributes>[];
+      }>();
+      const includedById = new Map<string, Resource<PoolAttributes>>();
+      for (const pool of Array.isArray(json.included) ? json.included : []) {
+        if (pool?.id) includedById.set(pool.id, pool);
+      }
+      for (const item of Array.isArray(json.data) ? json.data : []) {
+        const mint = item?.attributes?.address;
+        if (!mint) continue;
+        const poolIds = item?.relationships?.top_pools?.data?.map((p) => p?.id).filter(Boolean) as string[] | undefined;
+        const matchedPools = (poolIds ?? [])
+          .map((id) => includedById.get(id))
+          .filter((p): p is Resource<PoolAttributes> => Boolean(p));
+        setCacheEntry(`token:${mint}`, { data: item, included: matchedPools });
+        results.set(mint, parseOverviewResource(item, matchedPools, false));
+      }
+    } catch {
+      // Fall back per-token below for any mints not filled by batch
+    }
+  }
+
+  const stillMissing = mints.filter((m) => !results.has(m));
+  if (stillMissing.length > 0) {
+    const fallbacks = await Promise.all(stillMissing.map(async (m) => [m, await getTokenOverview(m, fetchImpl)] as const));
+    for (const [m, ov] of fallbacks) results.set(m, ov);
+  }
+  return results;
 }
 
 function poolReserve(value?: NumericValue) {
@@ -194,21 +304,25 @@ export async function getTokenSecurity(mint: string, poolAddress: string | null,
     fetchImpl,
   );
   const items = Array.isArray(res.data?.data) ? res.data.data : [res.data?.data].filter(Boolean);
-  const tokenInfo =
-    items.find((item) => item?.attributes?.address?.toLowerCase() === mint.toLowerCase()) ||
-    items[0];
-  const attrs = tokenInfo?.attributes || {};
-  const mintAuthorityActive = String(attrs.mint_authority || '').toLowerCase() === 'yes';
-  const freezeAuthorityActive = String(attrs.freeze_authority || '').toLowerCase() === 'yes';
-  const isHoneypot = String(attrs.is_honeypot || '').toLowerCase() === 'true';
-  const gtScore = Number(attrs.gt_score || 0);
+  const attrs = res.stale ? undefined : items.find(item => item?.attributes?.address === mint)?.attributes;
+  const flag = (value: unknown) => {
+    switch (String(value).toLowerCase()) {
+      case 'yes': case 'true': return true;
+      case 'no': case 'false': return false;
+      default: return null;
+    }
+  };
+  const mintAuthorityActive = flag(attrs?.mint_authority);
+  const freezeAuthorityActive = flag(attrs?.freeze_authority);
+  const isHoneypot = flag(attrs?.is_honeypot);
+  const gtScore = poolReserve(attrs?.gt_score);
   const top10FromInfo = Number(attrs?.holders?.distribution_percentage?.top_10 || 0) || null;
   return {
     stale: res.stale,
     mintAuthorityActive,
     freezeAuthorityActive,
     isHoneypot,
-    gtScore: Math.round(gtScore),
+    gtScore: gtScore === null ? null : Math.round(gtScore),
     top10FromInfo,
   };
 }
@@ -235,5 +349,6 @@ export async function getUsdcPrice(fetchImpl = fetch) {
     },
     fetchImpl,
   );
-  return Number(res.data?.['usd-coin']?.usd || 1.0);
+  const price = Number(res.data?.['usd-coin']?.usd);
+  return !res.stale && Number.isFinite(price) && price > 0 ? price : 0;
 }

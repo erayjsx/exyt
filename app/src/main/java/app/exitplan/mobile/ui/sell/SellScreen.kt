@@ -52,6 +52,7 @@ import app.exitplan.mobile.ui.model.TokenPosition
 import app.exitplan.mobile.ui.theme.ExitPlanColors
 import app.exitplan.mobile.ui.theme.ExitPlanShapes
 import app.exitplan.mobile.ui.theme.ExitPlanTheme
+import app.exitplan.mobile.data.JupiterOrderResponse
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -74,11 +75,13 @@ fun SellScreen(
     isWalletRestored: Boolean,
     isWalletBusy: Boolean,
     isDemoMode: Boolean = false,
+    skrDomain: String? = null,
     onConnectWallet: () -> Unit,
     onDone: () -> Unit,
     onRefreshQuote: () -> Unit = {},
     isRefreshingQuote: Boolean = false,
-    onExecuteSell: suspend (pct: Int, onStep: (SellExecutionState) -> Unit) -> Unit,
+    onPrepareSale: suspend (Int) -> Result<JupiterOrderResponse> = { error("No wallet") },
+    onExecuteSell: suspend (pct: Int, order: JupiterOrderResponse?, onStep: (SellExecutionState) -> Unit) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
@@ -100,7 +103,7 @@ fun SellScreen(
     val sellTokens = position.balanceTokens * (slice.pct / 100.0)
     val refValueUsd = position.coinGeckoValueUsd * (slice.pct / 100.0)
     val impactUsd = (refValueUsd - slice.proceedsUsd).coerceAtLeast(0.0)
-    val costColor = exitCostColor(slice.exitCostPct)
+    val costColor = if (slice.quoteAvailable) exitCostColor(slice.exitCostPct) else ExitPlanColors.TextMuted
 
     val isInFlight = executionState is SellExecutionState.FetchingOrder ||
         executionState is SellExecutionState.AwaitingSignature ||
@@ -166,15 +169,15 @@ fun SellScreen(
 
             Column(modifier = Modifier.padding(top = 20.dp)) {
                 Text(
-                    text = "You receive (est. USDC)",
+                    text = if (slice.quoteAvailable) "Estimated value in USD" else "Quote unavailable · refresh or choose another size",
                     color = ExitPlanColors.TextSecondary,
                     fontSize = 13.sp,
                 )
-                SplitUsdAmount(
+                if (slice.quoteAvailable) SplitUsdAmount(
                     amountUsd = slice.proceedsUsd,
                     modifier = Modifier.padding(top = 2.dp),
                 )
-                Text(
+                if (slice.quoteAvailable) Text(
                     text = buildAnnotatedString {
                         append("CoinGecko ref ${formatUsd(refValueUsd)} · exit cost ")
                         withStyle(SpanStyle(color = costColor, fontWeight = FontWeight.SemiBold)) {
@@ -190,8 +193,8 @@ fun SellScreen(
 
             // Smart co-pilot hint when user selects a high-slippage slice
             val saferSlice = remember(position.ladder, slice) {
-                position.ladder.firstOrNull { it.pct == 25 && it.pct < slice.pct && it.exitCostPct < slice.exitCostPct - 2.0 }
-                    ?: position.ladder.firstOrNull { it.pct < slice.pct && it.exitCostPct < slice.exitCostPct - 2.0 }
+                position.ladder.firstOrNull { it.pct == 25 && it.quoteAvailable && it.pct < slice.pct && it.exitCostPct < slice.exitCostPct - 2.0 }
+                    ?: position.ladder.firstOrNull { it.quoteAvailable && it.pct < slice.pct && it.exitCostPct < slice.exitCostPct - 2.0 }
             }
             if (slice.exitCostPct >= 10.0 && saferSlice != null) {
                 Row(
@@ -199,8 +202,8 @@ fun SellScreen(
                         .padding(top = 14.dp)
                         .fillMaxWidth()
                         .clip(ExitPlanShapes.Card)
-                        .background(ExitPlanColors.OrangeSoftBg)
-                        .padding(horizontal = 13.dp, vertical = 10.dp),
+                        .background(ExitPlanColors.Surface)
+                        .padding(horizontal = 14.dp, vertical = 11.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -208,9 +211,9 @@ fun SellScreen(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "High exit cost (${formatExitCost(slice.exitCostPct)})",
-                            color = ExitPlanColors.Orange,
+                            color = ExitPlanColors.TextPrimary,
                             fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.SemiBold,
                         )
                         Text(
                             text = "Selling ${saferSlice.pct}% cuts slippage to ${formatExitCost(saferSlice.exitCostPct)}",
@@ -239,13 +242,13 @@ fun SellScreen(
                 )
                 RowItem(
                     label = "Estimated output",
-                    value = "${formatUsd(slice.proceedsUsd)} USDC",
+                    value = if (slice.quoteAvailable) formatUsdc(slice.proceedsUsdc) else "Unavailable",
                     valueColor = ExitPlanColors.Green,
                 )
                 RowItem(
                     label = "Real exit cost",
                     subtitle = "Live swap quote vs CoinGecko spot",
-                    value = formatExitCost(slice.exitCostPct),
+                    value = if (slice.quoteAvailable) formatExitCost(slice.exitCostPct) else "—",
                     valueColor = costColor,
                 )
                 RowItem(
@@ -253,14 +256,17 @@ fun SellScreen(
                     subtitle = if (isDemoMode) "Demo simulation" else "Wallet signature required",
                     value = "Solana DEX · USDC",
                 )
+                val shortAddr = walletAddress?.let { "${it.take(4)}…${it.takeLast(4)}" }
+                val walletLabel = when {
+                    !isWalletRestored -> "Restoring…"
+                    isDemoMode -> "demo.skr (simulated)"
+                    shortAddr != null && !skrDomain.isNullOrBlank() -> "$skrDomain ($shortAddr)"
+                    shortAddr != null -> shortAddr
+                    else -> "Not connected"
+                }
                 RowItem(
                     label = "Wallet",
-                    value = when {
-                        !isWalletRestored -> "Restoring…"
-                        isDemoMode -> "Demo (simulated)"
-                        walletAddress != null -> "${walletAddress.take(4)}…${walletAddress.takeLast(4)}"
-                        else -> "Not connected"
-                    },
+                    value = walletLabel,
                     valueColor = if (walletAddress != null && !isDemoMode) ExitPlanColors.TextPrimary else ExitPlanColors.SoftButtonText,
                     showDivider = false,
                 )
@@ -287,12 +293,12 @@ fun SellScreen(
                 icon = if (walletRequired) LineIcon.Wallet else LineIcon.ArrowUp,
                 variant = ExitPlanButtonVariant.Primary,
                 fullWidth = true,
-                enabled = isWalletRestored && !isWalletBusy && !isInFlight && !isRefreshingQuote,
+                enabled = slice.quoteAvailable && isWalletRestored && !isWalletBusy && !isInFlight && !isRefreshingQuote,
                 onClick = {
                     if (walletRequired) {
                         onConnectWallet()
                     } else {
-                        executionState = SellExecutionState.Idle
+                        executionState = if (isDemoMode) SellExecutionState.Idle else SellExecutionState.FetchingOrder
                         review = SaleReview(
                             symbol = position.symbol,
                             mark = position.mark,
@@ -300,9 +306,15 @@ fun SellScreen(
                             imageUrl = position.imageUrl,
                             percentage = slice.pct,
                             tokenAmount = "${formatTokenAmount(sellTokens)} ${position.symbol}",
-                            estimatedOutput = slice.proceedsUsd,
+                            estimatedOutput = slice.proceedsUsdc,
                             exitCostPct = slice.exitCostPct,
-                            wallet = if (isDemoMode) "Demo wallet" else "${walletAddress?.take(4)}…${walletAddress?.takeLast(4)}",
+                            wallet = when {
+                                isDemoMode -> "demo.skr"
+                                walletAddress != null && !skrDomain.isNullOrBlank() ->
+                                    "$skrDomain (${walletAddress.take(4)}…${walletAddress.takeLast(4)})"
+                                walletAddress != null -> "${walletAddress.take(4)}…${walletAddress.takeLast(4)}"
+                                else -> "Seeker wallet"
+                            },
                             isDemo = isDemoMode,
                         )
                     }
@@ -312,9 +324,25 @@ fun SellScreen(
     }
 
     review?.let { currentReview ->
+        // Only pass the order from the final review to the wallet.
+        androidx.compose.runtime.LaunchedEffect(currentReview, executionState) {
+            if (executionState != SellExecutionState.FetchingOrder || currentReview.isDemo || currentReview.order != null) return@LaunchedEffect
+            onPrepareSale(currentReview.percentage).fold(
+                onSuccess = { order ->
+                    review = currentReview.copy(
+                        order = order, estimatedOutput = order.terms.expectedUsdc,
+                        previousOutput = currentReview.estimatedOutput,
+                    )
+                    executionState = SellExecutionState.Idle
+                },
+                onFailure = {
+                    executionState = SellExecutionState.Failed("Quote unavailable", it.message ?: "Refresh the quote.")
+                },
+            )
+        }
         val startExecution = {
             executionState = SellExecutionState.FetchingOrder
-            scope.launch { onExecuteSell(currentReview.percentage) { executionState = it } }
+            scope.launch { onExecuteSell(currentReview.percentage, currentReview.order) { executionState = it } }
             Unit
         }
         SaleStatusSheet(
@@ -328,7 +356,8 @@ fun SellScreen(
             },
             onRetry = {
                 if (!isInFlight) {
-                    startExecution()
+                    review = null
+                    onRefreshQuote()
                 }
             },
             onDismiss = { review = null },
@@ -359,7 +388,7 @@ private fun SellScreenPreview() {
             isWalletBusy = false,
             onConnectWallet = {},
             onDone = {},
-            onExecuteSell = { _, _ -> },
+            onExecuteSell = { _, _, _ -> },
         )
     }
 }

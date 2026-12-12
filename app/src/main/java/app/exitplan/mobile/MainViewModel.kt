@@ -8,7 +8,6 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewModelScope
 import app.exitplan.mobile.data.EXYT_IDENTITY_URI
 import app.exitplan.mobile.data.WalletSignInProof
-import com.funkatronics.encoders.Base58
 import com.solanamobile.seekerconnect.DappIdentity
 import com.solanamobile.seekerconnect.SeekerConnect
 import com.solanamobile.seekerconnect.SeekerConnectConfig
@@ -37,10 +36,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     val dialogs = SeekerConnectDialogState()
 
-    // Update uri to match your deployed HTTPS domain and host Digital Asset Links there.
     private val seekerConnect = SeekerConnect(
         SeekerConnectConfig(
-            identity = DappIdentity("exyt", EXYT_IDENTITY_URI, "favicon.ico"),
+            identity = DappIdentity("exyt", EXYT_IDENTITY_URI, "icon.png"),
             chain = "solana:mainnet",
         ),
         MwaSeekerLink(application),
@@ -68,18 +66,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun connect(host: ComponentActivity) = host.lifecycleScope.launch {
         perform { seekerConnect.connect(host); null }
-    }
-
-    fun signMessage(host: ComponentActivity, message: String) = host.lifecycleScope.launch {
-        perform {
-            val address = checkNotNull(_uiState.value.address)
-            val signature = seekerConnect.signMessages(
-                host,
-                listOf(address),
-                listOf(message.encodeToByteArray()),
-            ).single()
-            "Signature: ${Base58.encodeToString(signature)}"
-        }
     }
 
     suspend fun verifyWallet(host: ComponentActivity, payload: SeekerSignInPayload): WalletSignInProof {

@@ -2,7 +2,16 @@
 
 **Know your real exit before liquidity fades.**
 
-`exyt` is a native Android Solana Mobile app built for the Superteam **"Long Tail: Seeker Mobile Apps with CoinGecko Data"** track. It shows memecoin holders what they would *actually* receive if they sold right now (live DEX sell quotes vs. CoinGecko spot value), monitors thin-pool liquidity and contract risk every 5 minutes, alerts them on the lock screen when exit thresholds breach, and lets them execute a 1-tap swap signed in Seeker Wallet.
+[Download signed APK](https://github.com/erayjsx/exyt/releases/download/v1.1.0/app-release.apk) · [Watch the 80-second demo](https://exyt-api.erayjs.workers.dev/exyt-demo.mp4) · [Project site](https://exyt-api.erayjs.workers.dev/) · [Release notes](https://github.com/erayjsx/exyt/releases/tag/v1.1.0)
+
+exyt compares the spot value of your Solana tokens with the estimated USDC you could receive by selling them. Choose a sale size, monitor liquidity and review the latest Jupiter order before signing. No server-side automatic sales.
+
+## Try it on Android
+
+1. Install the release APK and connect an MWA-compatible wallet. An unfunded wallet works for verification.
+2. Open **Profile → Verify wallet** and approve the sign-in message for `exyt-api.erayjs.workers.dev`. This unlocks private alerts and plans. No funds move.
+3. Choose **Explore demo wallet** from onboarding or switch wallets. Compare 10%, 25%, 50% and 100% of SAMO. Demo balances, SKR benefits, notifications and sales are simulated. Quotes use market data and the chart uses measured snapshots for the original demo balance. Refresh to reset demo holdings.
+4. For real alerts, switch back to your wallet, enable notifications and save a plan. A notification opens the sale review or alerts tab. Live swaps use **mainnet** and require a separate wallet approval.
 
 - **Live API:** `https://exyt-api.erayjs.workers.dev` (`GET /health`)
 - **Platform:** Native Android (Kotlin + Jetpack Compose + Material 3)
@@ -17,19 +26,20 @@ Portfolio apps show CoinGecko spot value — e.g. **$7,677** — even when selli
 
 `exyt` solves this in four steps:
 
-1. **See true exit proceeds:** Every holding displays its real sell proceeds and full-exit slippage cost alongside CoinGecko spot value, plus a 10% / 25% / 50% / 100% exit ladder.
+1. **Estimate exit proceeds:** The portfolio summarizes available quotes for up to 20 eligible tokens, prioritizing verified armed plans. Token detail compares estimated proceeds with CoinGecko spot value across a 10% / 25% / 50% / 100% exit ladder.
 2. **Inspect onchain safety:** Live pool liquidity, 6h liquidity reserve delta, 1h buy/sell pressure, top-10 holder concentration, and mint/freeze/honeypot flags.
 3. **Arm an exit plan:** Configure max exit cost (%), 6h liquidity drop (%), whale concentration alerts, and take-profit ladder steps with a 1-hour per-rule cooldown.
-4. **Act from the lock screen:** High-priority FCM alerts open `exyt://sell?mint=...&pct=...&reason=...` pre-filled for a single Seeker Wallet confirmation, followed by 1-tap Solscan verification.
+4. **Act from the lock screen:** High-priority FCM alerts open `exyt://sell?mint=...&pct=...&reason=...` pre-filled for review of the final order and wallet confirmation, followed by 1-tap Solscan verification.
 
 ---
 
 ## How CoinGecko API is Used
 
-All market, liquidity, holder, and contract safety intelligence is powered by the **CoinGecko Onchain (Pro) API**, with visible **"Data by CoinGecko API"** attribution across every data screen and chart.
+All market, liquidity, holder, and contract safety intelligence is powered by the **CoinGecko Onchain (Pro) API**, with attribution to [CoinGecko API](https://www.coingecko.com/en/api) and [GeckoTerminal](https://www.geckoterminal.com/).
 
 | CoinGecko Endpoint | Purpose in `exyt` |
 | --- | --- |
+| `GET /onchain/networks/solana/tokens/multi/{mints}?include=top_pools` | Batched portfolio pricing and pool discovery |
 | `GET /onchain/networks/solana/tokens/{mint}?include=top_pools` | Live spot reference price, token metadata, official token logos (`image_url`), and primary pool discovery |
 | `GET /onchain/networks/solana/tokens/{mint}/pools` | Aggregate USD pool liquidity, 1h buy/sell transaction counts, and primary pool reserve tracking |
 | `GET /onchain/networks/solana/tokens/{mint}/top_holders` | Top-10 holder concentration percentage and whale risk checks |
@@ -43,10 +53,10 @@ All market, liquidity, holder, and contract safety intelligence is powered by th
 ## How Solana Mobile is Used
 
 - **Seeker Connect & MWA 2.0 (`com.solanamobile:seeker-connect`):** Connects directly on `solana:mainnet` to Seeker Seed Vault Wallet (as well as MWA-compatible wallets such as Solflare and Phantom), restores sessions across cold starts (`isRestored` race guard), and signs unsigned swap transactions via `signTransactions` without premature broadcast.
-- **Sign-In With Solana (SIWS):** Write endpoints (`PUT /plans/:mint`, `DELETE /plans/:mint`, `POST /devices`) require a single-use server nonce verified with `@solana/wallet-standard-util`, issuing a 30-minute authenticated session.
+- **Sign-In With Solana (SIWS):** Private plans, alerts and wallet history require an owner session. Write endpoints (`PUT /plans/:mint`, `DELETE /plans/:mint`, `POST /devices`) require a single-use server nonce verified with `@solana/wallet-standard-util`, issuing a 30-minute authenticated session.
 - **Transaction Integrity Guard:** Before submitting any signed transaction to `/execute`, Android verifies (`SwapTransaction.kt`) that the signed transaction's message bytes match the unsigned quote bytes, enforces quote expiry (`expireAt`), excludes RFQ routes (`jupiterz`), and preserves `lastValidBlockHeight`.
-- **Seeker Genesis Token (SGT):** Verified server-side via the official `@solana-mobile/skr-genesis-token` and `@solana/kit` packages (`GET /positions` returns `hasSgt`). Verified Genesis holders unlock unlimited armed exit plans (standard wallets receive 2 free plans).
-- **Lock-Screen Push to 1-Tap Sell:** Backend dispatches data-only high-priority FCM HTTP v1 pushes; `ExitPlanMessagingService` renders a public lock-screen notification with a `"Sell X% SYMBOL"` action opening `exyt://sell?...` directly into `SellScreen`.
+- **Seeker Genesis Token (SGT):** Verified server-side via the official `@solana-mobile/skr-genesis-token` and `@solana/kit` packages (`GET /positions` returns `hasSgt`). Verified Genesis holders or wallets with at least 100 SKR by default unlock unlimited armed exit plans (standard wallets receive 2 free plans).
+- **Lock-screen alerts:** Backend dispatches data-only high-priority FCM HTTP v1 pushes; `ExitPlanMessagingService` renders a public lock-screen notification with a `"Sell X% SYMBOL"` action opening `exyt://sell?...` directly into `SellScreen`.
 - **Live Demo Mode for Judges:** Anyone without a funded wallet can tap **Explore demo wallet** on onboarding (or switch anytime in the **Wallets** sheet) to load live CoinGecko Pro + DEX exit quotes on 5 real Solana Mainnet memecoins (`GET /demo/positions`) and test simulated sells, plans, and lock-screen notifications.
 
 ---
@@ -88,7 +98,7 @@ flowchart LR
   - `src/services/` — CoinGecko Pro, Jupiter Swap v2, Solana RPC + SGT, SIWS auth, FCM HTTP v1
   - `src/domain/` — Exit ladder math, rule evaluation, 5-minute watcher
   - `src/storage/` — Durable Object SQLite persistence (`PlanStorage`)
-  - `test/` — 18 automated unit & integration tests
+  - `test/` — 24 automated unit & integration tests
 
 ---
 
@@ -122,7 +132,7 @@ See [server/README.md](server/README.md) for full backend & cron testing instruc
 ### 2. Android App (`app/`)
 
 - Optional Firebase push config: place your `google-services.json` at `app/google-services.json` (gitignored; debug builds still compile without it).
-- By default, both debug and release builds connect to `https://exyt-api.erayjs.workers.dev`. You can override the API URL at build time (`-PapiBaseUrl=http://10.0.2.2:3000`) or at runtime inside **Profile → Backend API**.
+- By default, both debug and release builds connect to `https://exyt-api.erayjs.workers.dev`. You can override the API URL at build time (`-PapiBaseUrl=http://10.0.2.2:3000`) or in debug builds inside **Profile → Backend API**.
 
 Build debug APK:
 
@@ -148,17 +158,22 @@ apksigner verify --print-certs app/build/outputs/apk/release/app-release.apk
 
 ---
 
-## Demo & Screenshots
+## Screenshots
 
-- **3-Minute Demo Video:** *(link to be added before final submission)*
-- **Signed Release APK:** Download `app-release.apk` from [GitHub Releases](../../releases)
+| Fake Wallet identity | Portfolio | Demo notification | Review a sale |
+| --- | --- | --- | --- |
+| ![Fake Wallet verifies exyt](docs/screenshots/06-wallet.png) | ![Holdings](docs/screenshots/02-home.png) | ![Local demo alert](docs/screenshots/07-notification.png) | ![Sale](docs/screenshots/04-sell.png) |
 
-| Onboarding | Holdings | Token Detail | Sell Quote | Confirmation |
-| :---: | :---: | :---: | :---: | :---: |
-| ![Onboarding](docs/screenshots/01-onboarding.png) | ![Holdings](docs/screenshots/02-home.png) | ![Token Detail](docs/screenshots/03-token-detail.png) | ![Sell](docs/screenshots/04-sell.png) | ![Confirmed](docs/screenshots/05-sale-confirmed.png) |
+## Data limits and verification
 
----
+Missing quotes are excluded from portfolio totals. A quote is an estimate, not guaranteed proceeds. The review shows the expected and minimum USDC amounts from the order being signed. If a quote expires, review a fresh one. Missing authority fields remain unknown.
+
+The watcher collects five-minute observations for armed plans and the demo portfolio. Charts need two measurements. A six-hour comparison needs a measured baseline for the same pool. A failed push can be retried on the next two ticks while the plan is unchanged.
+
+The demo video uses the Solana Fake Wallet for message signing and a local notification preview. It does not show a mainnet trade or remote push delivery.
+
+The [Android identity file](https://exyt-api.erayjs.workers.dev/.well-known/assetlinks.json) must match the signing certificate. If you fork the app, configure your own domain in Android and the Worker, replace the certificate fingerprint and publish the matching assets.
 
 ## Built Since December 1, 2026
 
-All Android Jetpack Compose screens, MWA / SIWS / SGT wallet integration, FCM lock-screen alert pipeline, Cloudflare Workers + Durable Objects SQLite backend, CoinGecko Pro onchain data pipeline, and test suites (`18/18` passing) were built fresh for the December 2026 Superteam Long Tail track.
+All Android Jetpack Compose screens, MWA / SIWS / SGT wallet integration, FCM lock-screen alert pipeline, Cloudflare Workers + Durable Objects SQLite backend, CoinGecko Pro onchain data pipeline, and test suites (24 backend tests and Android unit tests) were built fresh for the December 2026 Superteam Long Tail track.

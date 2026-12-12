@@ -4,7 +4,7 @@ import { verifySignIn } from '@solana/wallet-standard-util';
 import { config } from '../config.ts';
 import type { PlanStore } from '../storage/plans.ts';
 
-const DOMAIN = 'exyt.app';
+const DOMAIN = 'exyt-api.erayjs.workers.dev';
 const CHALLENGE_TTL_MS = 5 * 60_000;
 const SESSION_TTL_MS = 30 * 60_000;
 const encoder = getAddressEncoder();
@@ -78,6 +78,7 @@ export async function verifyWalletChallenge(
   if (!claims || typeof body.signature !== 'string' || typeof body.signedMessage !== 'string') return null;
 
   const { payload, expiresAt } = claims;
+  if (payload.domain !== DOMAIN || payload.uri !== `https://${DOMAIN}`) return null;
   const signature = Buffer.from(body.signature, 'base64');
   const signedMessage = Buffer.from(body.signedMessage, 'base64');
   if (signature.length !== 64 || signedMessage.length === 0 || signedMessage.length > 2048) return null;

@@ -1,4 +1,5 @@
 export const USDC_MINT = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
+export const SKR_MINT = 'SKRbvo6Gf7GondiT3BbTfuRDPqLWei4j2Qy2NPGZhW3';
 
 function integerSetting(name: string, fallback: number) {
   const raw = process.env[name];
@@ -31,4 +32,5 @@ export const config = {
   ),
   maxPlansFree: integerSetting('MAX_PLANS_FREE', 2),
   maxPlansGlobal: integerSetting('MAX_PLANS_GLOBAL', 200),
+  minSkrForPro: integerSetting('MIN_SKR_FOR_PRO', 100),
 };

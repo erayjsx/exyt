@@ -1,5 +1,5 @@
 import { app } from './app.ts';
-import { runWatcherTick } from './domain/watcher.ts';
+import { recordDemoTick, runWatcherTick } from './domain/watcher.ts';
 import { withFetchContext } from './lib/http.ts';
 import { sendFcmAlert } from './services/fcm.ts';
 
@@ -15,5 +15,6 @@ export default {
       sendPushFn: sendFcmAlert,
       nowMs: controller.scheduledTime,
     }));
+    await withFetchContext(() => recordDemoTick(store, controller.scheduledTime));
   },
 } satisfies ExportedHandler<Env>;

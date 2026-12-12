@@ -6,12 +6,11 @@ import androidx.lifecycle.viewModelScope
 import app.exitplan.mobile.data.BackendConfig
 import app.exitplan.mobile.data.ExitPlanApi
 import app.exitplan.mobile.data.HealthStatus
+import app.exitplan.mobile.data.PortfolioCache
 import app.exitplan.mobile.data.WalletSignIn
 import app.exitplan.mobile.ui.model.AlertSeverity
 import app.exitplan.mobile.ui.model.ExitAlert
-import app.exitplan.mobile.ui.model.ExitLadderSlice
 import app.exitplan.mobile.ui.model.ExitPlanConfig
-import app.exitplan.mobile.ui.model.SampleExitPlanData
 import app.exitplan.mobile.ui.model.TokenPosition
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -31,15 +30,22 @@ import java.util.Locale
 import kotlin.math.abs
 
 data class PortfolioUiState(
-    val positions: List<TokenPosition> = SampleExitPlanData.positions,
-    val plans: Map<String, ExitPlanConfig> = SampleExitPlanData.initialPlans,
-    val alerts: List<ExitAlert> = SampleExitPlanData.alerts,
-    val hasSgt: Boolean = true,
+    val positions: List<TokenPosition> = emptyList(),
+    val plans: Map<String, ExitPlanConfig> = emptyMap(),
+    val alerts: List<ExitAlert> = emptyList(),
+    val hasSgt: Boolean = false,
+    val skrDomain: String? = null,
+    val skrBalance: Double = 0.0,
+    val hasUnlimitedPlans: Boolean = false,
+    val maxPlansFree: Int = 2,
+    val minSkrForPro: Int = 100,
     val isSampleData: Boolean = true,
     val isDemoMode: Boolean = false,
     val isInitialLoading: Boolean = false,
     val isRefreshing: Boolean = false,
     val isLoadingDetail: Boolean = false,
+    val eligibleCount: Int = positions.size,
+    val verified: Boolean = false,
     val isStale: Boolean = false,
     val lastUpdatedMs: Long? = null,
     val backendUrl: String = "",
@@ -57,9 +63,12 @@ class PortfolioViewModel(
 
     private var lastLoadedOwner: String? = null
     private var backendInitialized = false
+    private var appContext: Context? = null
     private var refreshJob: Job? = null
+    private val detailFetchedAtMs = mutableMapOf<String, Long>()
 
     fun initBackendConfig(context: Context) {
+        appContext = context.applicationContext
         if (backendInitialized) return
         backendInitialized = true
         val savedUrl = BackendConfig.getBaseUrl(context)
@@ -104,15 +113,54 @@ class PortfolioViewModel(
         if (owner == lastLoadedOwner) return
         api.clearWalletSession()
         lastLoadedOwner = owner
+        detailFetchedAtMs.clear()
         refreshJob?.cancel()
+        val cached = if (owner != null) {
+            appContext?.let { ctx ->
+                PortfolioCache.load(ctx, api.baseUrl, owner)?.let { api.parseCachedPositions(owner, it) }
+            }
+        } else {
+            null
+        }
         _uiState.update {
-            PortfolioUiState(
-                isInitialLoading = owner != null,
-                backendUrl = it.backendUrl,
-                backendOnline = it.backendOnline,
-            )
+            if (cached != null) {
+                PortfolioUiState(
+                    positions = cached.positions,
+                    eligibleCount = cached.eligibleCount,
+                    isStale = true,
+                    plans = cached.plans,
+                    alerts = cached.alerts,
+                    hasSgt = cached.hasSgt,
+                    skrDomain = cached.skrDomain,
+                    skrBalance = cached.skrBalance,
+                    hasUnlimitedPlans = cached.hasUnlimitedPlans,
+                    maxPlansFree = cached.maxPlansFree,
+                    minSkrForPro = cached.minSkrForPro,
+                    isSampleData = false,
+                    isDemoMode = false,
+                    isInitialLoading = false,
+                    lastUpdatedMs = cached.fetchedAtMs,
+                    backendUrl = it.backendUrl,
+                    backendOnline = true,
+                    positionsOwner = owner,
+                )
+            } else {
+                PortfolioUiState(
+                    isInitialLoading = owner != null,
+                    backendUrl = it.backendUrl,
+                    backendOnline = it.backendOnline,
+                )
+            }
         }
         if (owner != null) refresh(owner)
+    }
+
+    suspend fun verifyOwnership(owner: String, signIn: WalletSignIn) {
+        api.verifyOwnership(owner, signIn)
+        check(lastLoadedOwner == owner && !_uiState.value.isDemoMode)
+        refreshJob?.cancel()
+        _uiState.update { it.copy(isRefreshing = false) }
+        refresh(owner)
     }
 
     fun refresh(owner: String?) {
@@ -135,13 +183,23 @@ class PortfolioViewModel(
                 ensureActive()
 
                 posResult.onSuccess { resp ->
+                    resp.rawJson?.let { raw ->
+                        appContext?.let { ctx -> PortfolioCache.save(ctx, api.baseUrl, owner, raw) }
+                    }
                     _uiState.update { state ->
                         state.copy(
                             positions = resp.positions,
                             positionsOwner = owner,
+                            eligibleCount = resp.eligibleCount,
+                            verified = resp.verified,
                             plans = resp.plans,
                             alerts = alertsResult.getOrDefault(emptyList()),
                             hasSgt = resp.hasSgt,
+                            skrDomain = resp.skrDomain,
+                            skrBalance = resp.skrBalance,
+                            hasUnlimitedPlans = resp.hasUnlimitedPlans,
+                            maxPlansFree = resp.maxPlansFree,
+                            minSkrForPro = resp.minSkrForPro,
                             isSampleData = false,
                             isDemoMode = false,
                             isInitialLoading = false,
@@ -177,13 +235,22 @@ class PortfolioViewModel(
                 result
                     .onSuccess { resp ->
                         if (resp.positions.isNotEmpty()) {
+                            resp.rawJson?.let { raw ->
+                                appContext?.let { ctx -> PortfolioCache.save(ctx, api.baseUrl, "demo", raw) }
+                            }
                             _uiState.update { state ->
                                 if (!state.isDemoMode) return@update state
                                 state.copy(
                                     positions = resp.positions,
                                     plans = resp.plans + state.plans.filterKeys { k -> resp.positions.any { it.mint == k } },
-                                    alerts = resp.alerts.ifEmpty { state.alerts },
+                                    alerts = resp.alerts,
+                                    eligibleCount = resp.positions.size,
                                     hasSgt = resp.hasSgt,
+                                    skrDomain = resp.skrDomain ?: "demo.skr",
+                                    skrBalance = resp.skrBalance,
+                                    hasUnlimitedPlans = resp.hasUnlimitedPlans,
+                                    maxPlansFree = resp.maxPlansFree,
+                                    minSkrForPro = resp.minSkrForPro,
                                     isSampleData = false,
                                     isDemoMode = true,
                                     isInitialLoading = false,
@@ -212,14 +279,19 @@ class PortfolioViewModel(
         }
     }
 
-    fun loadTokenDetail(mint: String, owner: String?) {
+    fun loadTokenDetail(mint: String, owner: String?, force: Boolean = false) {
         val stateNow = _uiState.value
         val isDemo = stateNow.isDemoMode
         if (!isDemo && stateNow.isSampleData) return
+        val detailKey = "${if (isDemo) "demo" else owner.orEmpty()}:$mint"
+        val existing = stateNow.positions.firstOrNull { it.mint == mint }
+        val lastFetched = detailFetchedAtMs[detailKey] ?: 0L
+        if (!force && existing != null && existing.ladder.size >= 4 && System.currentTimeMillis() - lastFetched < 15_000L) {
+            return
+        }
         viewModelScope.launch {
             _uiState.update { it.copy(isLoadingDetail = true) }
             try {
-                val existing = _uiState.value.positions.firstOrNull { it.mint == mint }
                 api.fetchTokenDetail(
                     mint = mint,
                     owner = if (isDemo) null else owner,
@@ -227,6 +299,7 @@ class PortfolioViewModel(
                     isDemo = isDemo,
                 )
                     .onSuccess { detail ->
+                        detailFetchedAtMs[detailKey] = System.currentTimeMillis()
                         _uiState.update { state ->
                             if (state.isDemoMode != isDemo || state.backendUrl != stateNow.backendUrl ||
                                 (!isDemo && (state.positionsOwner != owner || lastLoadedOwner != owner))
@@ -334,25 +407,16 @@ class PortfolioViewModel(
                 val rawTotal = pos.rawBalance.toBigIntegerOrNull() ?: BigInteger.ZERO
                 val nextRaw = rawTotal.multiply(BigInteger.valueOf((100 - clamped).toLong()))
                     .divide(BigInteger.valueOf(100))
-                val nextCost = (pos.exitCost100Pct * (0.45 + 0.55 * remainingFraction)).coerceAtLeast(0.1)
+                // A changed balance needs new quotes. Do not extrapolate price impact.
                 val nextCgVal = pos.coinGeckoValueUsd * remainingFraction
-                val nextProceeds = nextCgVal * (1.0 - nextCost / 100.0)
-                val nextLadder = pos.ladder.map { slice ->
-                    val sliceCost = (slice.exitCostPct * (0.45 + 0.55 * remainingFraction)).coerceAtLeast(0.1)
-                    val sliceRef = nextCgVal * (slice.pct / 100.0)
-                    ExitLadderSlice(
-                        pct = slice.pct,
-                        exitCostPct = (sliceCost * 10).toInt() / 10.0,
-                        proceedsUsd = sliceRef * (1.0 - sliceCost / 100.0),
-                    )
-                }
                 pos.copy(
                     rawBalance = nextRaw.toString(),
                     balanceTokens = pos.balanceTokens * remainingFraction,
                     coinGeckoValueUsd = nextCgVal,
-                    exitProceedsUsd = nextProceeds,
-                    exitCost100Pct = (nextCost * 10).toInt() / 10.0,
-                    ladder = nextLadder,
+                    exitProceedsUsd = 0.0,
+                    exitCost100Pct = 0.0,
+                    ladder = emptyList(),
+                    history = emptyList(),
                 )
             }
             state.copy(
@@ -365,14 +429,44 @@ class PortfolioViewModel(
     fun enterDemoMode() {
         val prev = _uiState.value
         refreshJob?.cancel()
-        _uiState.value = PortfolioUiState(
-            isSampleData = true,
-            isDemoMode = true,
-            isInitialLoading = true,
-            backendUrl = prev.backendUrl,
-            backendOnline = prev.backendOnline,
-            statusNotice = null,
-        )
+        detailFetchedAtMs.clear()
+        val cached = appContext?.let { ctx ->
+            PortfolioCache.load(ctx, api.baseUrl, "demo")?.let { api.parseCachedPositions("demo", it) }
+        }
+        _uiState.value = if (cached != null && cached.positions.isNotEmpty()) {
+            PortfolioUiState(
+                positions = cached.positions,
+                plans = cached.plans,
+                alerts = cached.alerts,
+                isStale = true,
+                hasSgt = cached.hasSgt,
+                skrDomain = cached.skrDomain ?: "demo.skr",
+                skrBalance = cached.skrBalance,
+                hasUnlimitedPlans = cached.hasUnlimitedPlans,
+                maxPlansFree = cached.maxPlansFree,
+                minSkrForPro = cached.minSkrForPro,
+                isSampleData = false,
+                isDemoMode = true,
+                isInitialLoading = false,
+                lastUpdatedMs = cached.fetchedAtMs,
+                backendUrl = prev.backendUrl,
+                backendOnline = true,
+                statusNotice = null,
+            )
+        } else {
+            PortfolioUiState(
+                hasSgt = true,
+                skrDomain = "demo.skr",
+                skrBalance = 2_500.0,
+                hasUnlimitedPlans = true,
+                isSampleData = true,
+                isDemoMode = true,
+                isInitialLoading = true,
+                backendUrl = prev.backendUrl,
+                backendOnline = prev.backendOnline,
+                statusNotice = null,
+            )
+        }
         refreshDemo()
     }
 
@@ -391,7 +485,7 @@ class PortfolioViewModel(
     }
 
     private fun evaluateLocalPlanAlert(position: TokenPosition, plan: ExitPlanConfig): ExitAlert? {
-        val costBreached = position.exitCost100Pct >= plan.maxExitCostPct
+        val costBreached = position.hasQuote && position.exitCost100Pct >= plan.maxExitCostPct
         val liqBreached = position.liquidityChange6hPct <= -plan.liquidityDropPct
         return when {
             costBreached -> ExitAlert(

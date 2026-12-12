@@ -57,7 +57,7 @@ import androidx.navigation.navArgument
 import androidx.navigation.navDeepLink
 import app.exitplan.mobile.WalletUiState
 import app.exitplan.mobile.data.WalletSignIn
-import app.exitplan.mobile.data.signedMessageMatches
+import app.exitplan.mobile.ui.sell.executeReviewedSale
 import app.exitplan.mobile.push.ExitPlanMessaging
 import app.exitplan.mobile.push.ExitPlanNotifications
 import app.exitplan.mobile.ui.alerts.AlertsTabContent
@@ -96,7 +96,6 @@ import app.exitplan.mobile.ui.token.TokenActionsSheet
 import app.exitplan.mobile.ui.token.TokenScreen
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import java.time.Instant
 
 object ExitPlanDestinations {
     const val HOME = "home"
@@ -114,7 +113,7 @@ object ExitPlanDestinations {
 
 sealed interface PendingDeepLink {
     data object Alerts : PendingDeepLink
-    data class Sell(val mint: String, val pct: Int, val reason: String?) : PendingDeepLink
+    data class Sell(val mint: String, val pct: Int, val reason: String?, val demo: Boolean = false) : PendingDeepLink
 }
 
 private enum class AppStage { Restoring, Onboarding, Main }
@@ -123,7 +122,6 @@ private enum class AppStage { Restoring, Onboarding, Main }
 fun ExitPlanApp(
     walletState: WalletUiState,
     onConnect: () -> Unit,
-    onSignMessage: () -> Unit,
     onVerifyWallet: WalletSignIn,
     onSignTransaction: suspend (String) -> Result<String>,
     onDisconnect: () -> Unit,
@@ -192,6 +190,7 @@ fun ExitPlanApp(
         }
     }
     val hasSgt = portfolio.hasSgt
+    val armedPlansCount = remember(plans) { plans.values.count { it.armed } }
     val hasCriticalAlert = remember(alerts) { alerts.any { it.severity == AlertSeverity.Critical } }
     val hasPortfolioLoadError = portfolio.backendOnline == false && !portfolio.isDemoMode &&
         (portfolio.lastUpdatedMs == null || positions.isEmpty())
@@ -227,6 +226,7 @@ fun ExitPlanApp(
                     tabPager.scrollToPage(HomeTab.Alerts.ordinal)
                 }
                 is PendingDeepLink.Sell -> {
+                    if (pendingDeepLink.demo && !portfolio.isDemoMode) portfolioViewModel.enterDemoMode()
                     navController.navigate(
                         ExitPlanDestinations.sell(pendingDeepLink.mint, pendingDeepLink.pct, pendingDeepLink.reason),
                     ) {
@@ -332,6 +332,7 @@ fun ExitPlanApp(
                                 HomeTopBar(
                                     walletState = walletState,
                                     isDemoMode = portfolio.isDemoMode,
+                                    skrDomain = portfolio.skrDomain,
                                     onWalletClick = openWallet,
                                 )
                             } else {
@@ -346,6 +347,7 @@ fun ExitPlanApp(
                                             plans = plans,
                                             latestAlert = alerts.firstOrNull(),
                                             isSampleData = portfolio.isSampleData,
+                                            eligibleCount = portfolio.eligibleCount,
                                             isStale = portfolio.isStale,
                                             statusNotice = portfolio.statusNotice,
                                             isInitialLoading = portfolio.isInitialLoading,
@@ -365,6 +367,7 @@ fun ExitPlanApp(
                                     HomeTab.Alerts -> {
                                         AlertsTabContent(
                                             alerts = alerts,
+                                            locked = liveWallet != null && !portfolio.verified,
                                             onOpenToken = { mint -> navController.navigate(ExitPlanDestinations.token(mint)) },
                                             onQuickSell = { alert ->
                                                 navController.navigate(
@@ -383,11 +386,32 @@ fun ExitPlanApp(
                                         ProfileTabContent(
                                             walletState = walletState,
                                             isDemoMode = portfolio.isDemoMode,
+                                            hasSgt = hasSgt,
+                                            skrDomain = portfolio.skrDomain,
+                                            skrBalance = portfolio.skrBalance,
+                                            hasUnlimitedPlans = portfolio.hasUnlimitedPlans,
+                                            armedPlansCount = armedPlansCount,
+                                            maxPlansFree = portfolio.maxPlansFree,
+                                            minSkrForPro = portfolio.minSkrForPro,
                                             backendUrl = portfolio.backendUrl,
                                             backendOnline = portfolio.backendOnline,
                                             onOpenWallet = openWallet,
                                             onOpenServerSheet = { showServerSheet = true },
-                                            onSignMessage = onSignMessage,
+                                            verified = portfolio.verified,
+                                            onSignMessage = {
+                                                liveWallet?.let { owner ->
+                                                    scope.launch {
+                                                        try {
+                                                            portfolioViewModel.verifyOwnership(owner, onVerifyWallet)
+                                                            toastController.show("Wallet verified", subtitle = "Private plans and alerts unlocked", tone = FeedbackTone.Success, icon = LineIcon.Check)
+                                                        } catch (e: kotlinx.coroutines.CancellationException) {
+                                                            throw e
+                                                        } catch (e: Exception) {
+                                                            toastController.show("Verification failed", subtitle = e.message, tone = FeedbackTone.Error, icon = LineIcon.Warning)
+                                                        }
+                                                    }
+                                                }
+                                            },
                                             onDisconnect = onDisconnect,
                                             pushNotice = pushNotice,
                                             onRegisterPush = liveWallet?.let { owner ->
@@ -494,11 +518,14 @@ fun ExitPlanApp(
                 LaunchedEffect(mint, walletState.address, portfolio.isDemoMode) {
                     portfolioViewModel.loadTokenDetail(mint, walletState.address)
                 }
-                val position = positions.firstOrNull { it.mint == mint } ?: fallbackPosition
+                val position = positions.firstOrNull { it.mint == mint } ?: run {
+                    LaunchedEffect(Unit) { navController.popBackStack() }
+                    return@composable
+                }
                 TokenPage(
                     position = position,
                     title = position.symbol,
-                    subtitle = position.name,
+                    subtitle = if (portfolio.isDemoMode) "Demo balance · ${position.name}" else position.name,
                     badgeSize = 28.dp,
                     trailing = {
                         AppBarIconButton(
@@ -523,7 +550,13 @@ fun ExitPlanApp(
                 arguments = listOf(navArgument("mint") { type = NavType.StringType }),
             ) { entry ->
                 val mint = entry.arguments?.getString("mint") ?: fallbackPosition.mint
-                val position = positions.firstOrNull { it.mint == mint } ?: fallbackPosition
+                LaunchedEffect(mint, walletState.address, portfolio.isDemoMode) {
+                    portfolioViewModel.loadTokenDetail(mint, walletState.address)
+                }
+                val position = positions.firstOrNull { it.mint == mint } ?: run {
+                    LaunchedEffect(Unit) { navController.popBackStack() }
+                    return@composable
+                }
                 val scope = rememberCoroutineScope()
                 var isWriting by remember { mutableStateOf(false) }
                 var writeError by remember { mutableStateOf<String?>(null) }
@@ -555,6 +588,7 @@ fun ExitPlanApp(
                                                 title = demoAlert.title,
                                                 detail = demoAlert.detail,
                                                 openSell = openSell,
+                                                demo = true,
                                             )
                                         }
                                     }
@@ -578,14 +612,44 @@ fun ExitPlanApp(
                 TokenPage(
                     position = position,
                     title = "Exit plan · ${position.symbol}",
-                    subtitle = "Checked every 5 min · 1h cooldown",
+                    subtitle = if (portfolio.isDemoMode) "Demo · local preview only" else "Checked every 5 min · 1h cooldown",
                     onBack = { navController.popBackStack() },
                 ) {
-                    PlanScreen(
+                    if (!portfolio.isDemoMode && !portfolio.verified) {
+                        FullScreenStateView(
+                            title = "Unlock your plans",
+                            message = writeError ?: "Verify ownership to load private plans. This message cannot authorize a sale.",
+                            icon = LineIcon.Wallet,
+                            tone = FeedbackTone.Info,
+                            isLoading = isWriting || portfolio.isRefreshing,
+                            primaryLabel = "Verify wallet",
+                            onPrimaryClick = {
+                                if (!isWriting && !portfolio.isRefreshing && liveWallet != null) {
+                                    isWriting = true
+                                    scope.launch {
+                                        try {
+                                            portfolioViewModel.verifyOwnership(liveWallet, onVerifyWallet)
+                                        } catch (e: kotlinx.coroutines.CancellationException) {
+                                            throw e
+                                        } catch (e: Exception) {
+                                            writeError = e.message
+                                        } finally {
+                                            isWriting = false
+                                        }
+                                    }
+                                }
+                            },
+                        )
+                    } else PlanScreen(
                         position = position,
                         existingPlan = plans[position.mint],
+                        isDemo = portfolio.isDemoMode,
                         isWriting = isWriting,
                         writeError = writeError,
+                        hasUnlimitedPlans = portfolio.hasUnlimitedPlans,
+                        armedPlansCount = armedPlansCount,
+                        maxPlansFree = portfolio.maxPlansFree,
+                        minSkrForPro = portfolio.minSkrForPro,
                         onSave = { updated ->
                             val toastTitle = if (updated.armed) {
                                 "Exit plan armed for ${position.symbol}"
@@ -648,9 +712,9 @@ fun ExitPlanApp(
                 val isCheckingBalance = portfolio.isInitialLoading || portfolio.isRefreshing
                 val hasLiveBalance = liveWallet != null && portfolio.positionsOwner == liveWallet && portfolio.backendOnline == true
                 var completedDemoPosition by remember(mint, portfolio.isDemoMode) { mutableStateOf<TokenPosition?>(null) }
-                val position = positions.firstOrNull {
+                val position = completedDemoPosition ?: positions.firstOrNull {
                     it.mint == mint && (portfolio.isDemoMode || hasLiveBalance) && it.balanceTokens > 0
-                } ?: completedDemoPosition
+                }
                 val needsSaleQuotes = position != null && position.ladder.size < 4
                 var saleQuotesRequested by remember(mint, liveWallet, portfolio.isDemoMode) { mutableStateOf(false) }
                 LaunchedEffect(mint, liveWallet, portfolio.isDemoMode, needsSaleQuotes) {
@@ -748,14 +812,21 @@ fun ExitPlanApp(
                         isWalletRestored = walletState.isRestored,
                         isWalletBusy = walletState.isLoading,
                         isDemoMode = portfolio.isDemoMode,
+                        skrDomain = portfolio.skrDomain,
                         onConnectWallet = onConnect,
                         onDone = {
                             navController.popBackStack()
                             if (!portfolio.isDemoMode) portfolioViewModel.refresh(liveWallet)
+                            else if (positions.any { it.mint == position.mint }) portfolioViewModel.loadTokenDetail(position.mint, null, force = true)
                         },
                         isRefreshingQuote = portfolio.isLoadingDetail,
-                        onRefreshQuote = { portfolioViewModel.loadTokenDetail(position.mint, liveWallet) },
-                        onExecuteSell = { sellPct, onStep ->
+                        onRefreshQuote = { portfolioViewModel.loadTokenDetail(position.mint, liveWallet, force = true) },
+                        onPrepareSale = { pct ->
+                            portfolioViewModel.api.createOrder(
+                                position.mint, position.rawAmountForPct(pct), checkNotNull(liveWallet),
+                            )
+                        },
+                        onExecuteSell = { sellPct, order, onStep ->
                             if (portfolio.isDemoMode) {
                                 onStep(SellExecutionState.FetchingOrder)
                                 delay(450)
@@ -765,64 +836,15 @@ fun ExitPlanApp(
                                 delay(550)
                                 completedDemoPosition = position
                                 portfolioViewModel.applySimulatedDemoSell(position.mint, sellPct)
-                                val proceeds = position.ladder.firstOrNull { it.pct == sellPct }?.proceedsUsd
+                                val proceeds = position.ladder.firstOrNull { it.pct == sellPct }?.proceedsUsdc
                                 onStep(SellExecutionState.Confirmed(null, "simulated", proceeds))
                                 return@SellScreen
                             }
-                            val taker = walletState.address
-                            if (taker == null) {
-                                onStep(SellExecutionState.Failed("Wallet disconnected", "Connect your wallet to review this sale again."))
+                            if (order == null || !order.terms.matches(position.mint, position.rawAmountForPct(sellPct), liveWallet)) {
+                                onStep(SellExecutionState.Failed("Order changed", "Review a new quote with the current wallet."))
                                 return@SellScreen
                             }
-                            onStep(SellExecutionState.FetchingOrder)
-                            val order = portfolioViewModel.api.createOrder(
-                                inputMint = position.mint,
-                                amountRaw = position.rawAmountForPct(sellPct),
-                                taker = taker,
-                            ).getOrElse { err ->
-                                onStep(SellExecutionState.Failed("Quote unavailable", err.message ?: "Try again for a fresh Jupiter quote."))
-                                return@SellScreen
-                            }
-                            val quoteExpiry = order.expireAt?.let { runCatching { Instant.parse(it) }.getOrNull() }
-                            if (quoteExpiry != null && !Instant.now().isBefore(quoteExpiry)) {
-                                onStep(SellExecutionState.Failed("Quote expired", "Review the sale again to get a fresh quote."))
-                                return@SellScreen
-                            }
-
-                            onStep(SellExecutionState.AwaitingSignature)
-                            val signedTx = onSignTransaction(order.transactionBase64).getOrElse { err ->
-                                onStep(SellExecutionState.Failed("Signature unavailable", err.message ?: "The wallet did not return a signature."))
-                                return@SellScreen
-                            }
-                            if (!signedMessageMatches(order.transactionBase64, signedTx)) {
-                                onStep(SellExecutionState.Failed("Transaction changed", "Try a wallet that keeps the original swap transaction."))
-                                return@SellScreen
-                            }
-                            if (quoteExpiry != null && !Instant.now().isBefore(quoteExpiry)) {
-                                onStep(SellExecutionState.Failed("Quote expired", "The quote expired while signing. Review the sale again."))
-                                return@SellScreen
-                            }
-
-                            onStep(SellExecutionState.Executing)
-                            val execution = portfolioViewModel.api.executeOrder(
-                                requestId = order.requestId,
-                                signedTransactionBase64 = signedTx,
-                                lastValidBlockHeight = order.lastValidBlockHeight,
-                            ).getOrElse {
-                                onStep(SellExecutionState.SubmissionUnknown)
-                                return@SellScreen
-                            }
-
-                            if (execution.isSuccess) {
-                                onStep(SellExecutionState.Confirmed(execution.signature, execution.state, execution.outputUsdc))
-                            } else {
-                                onStep(
-                                    SellExecutionState.Failed(
-                                        "Sale failed",
-                                        execution.error ?: "Swap returned state: ${execution.state}",
-                                    ),
-                                )
-                            }
+                            executeReviewedSale(portfolioViewModel.api, order, onSignTransaction, onStep)
                         },
                     )
                 }
@@ -851,6 +873,7 @@ fun ExitPlanApp(
             address = walletState.address,
             isDemoMode = portfolio.isDemoMode,
             hasSgt = hasSgt,
+            skrDomain = portfolio.skrDomain,
             isLoading = walletState.isLoading,
             onDismiss = { showWalletSheet = false },
             onConnect = onConnect,
@@ -873,7 +896,7 @@ fun ExitPlanApp(
     if (showTokenActionsSheet && currentRoute == ExitPlanDestinations.TOKEN) {
         TokenActionsSheet(
             position = currentPosition,
-            onRefresh = { portfolioViewModel.loadTokenDetail(currentPosition.mint, walletState.address) },
+            onRefresh = { portfolioViewModel.loadTokenDetail(currentPosition.mint, walletState.address, force = true) },
             onOpenLink = { uri ->
                 showTokenActionsSheet = false
                 browserUrl = uri.toString()

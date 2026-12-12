@@ -242,12 +242,6 @@ fun LiquidGlassTabBar(
                             cornerRadius = CornerRadius(r, r),
                         )
                     }
-                    // Whisper-light glass edge
-                    drawRoundRect(
-                        color = ExitPlanColors.Divider,
-                        cornerRadius = CornerRadius(r, r),
-                        style = Stroke(width = 0.6.dp.toPx()),
-                    )
                 }
             }
 
@@ -334,16 +328,11 @@ fun LiquidGlassTabBar(
                     )
                 }
 
-                // Soft glass lens rim (barely visible at rest, gently brightens when lifted)
+                // Soft glass lens highlight only while lifted/dragging (borderless at rest)
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val lift = liftAnim.value.coerceIn(0f, 1f)
-                    val r = size.height / 2f
-                    drawRoundRect(
-                        color = ExitPlanColors.Primary.copy(alpha = 0.18f + 0.16f * lift),
-                        cornerRadius = CornerRadius(r, r),
-                        style = Stroke(width = (0.6f + 0.35f * lift).dp.toPx()),
-                    )
                     if (lift > 0.02f) {
+                        val r = size.height / 2f
                         drawRoundRect(
                             brush = Brush.horizontalGradient(
                                 colors = listOf(
@@ -353,7 +342,7 @@ fun LiquidGlassTabBar(
                                 ),
                             ),
                             cornerRadius = CornerRadius(r, r),
-                            style = Stroke(width = 1.dp.toPx()),
+                            style = Stroke(width = 0.8.dp.toPx()),
                         )
                     }
                 }

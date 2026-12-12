@@ -3,6 +3,7 @@ package app.exitplan.mobile.ui.alerts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -12,7 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -25,11 +26,9 @@ import app.exitplan.mobile.ui.components.ContentPoweredByFooter
 import app.exitplan.mobile.ui.components.ExitPlanButton
 import app.exitplan.mobile.ui.components.ExitPlanButtonVariant
 import app.exitplan.mobile.ui.components.FeedbackCard
-import app.exitplan.mobile.ui.components.FeedbackIcon
 import app.exitplan.mobile.ui.components.FeedbackTone
 import app.exitplan.mobile.ui.components.Glyph
 import app.exitplan.mobile.ui.components.LineIcon
-import app.exitplan.mobile.ui.components.StatusBadge
 import app.exitplan.mobile.ui.components.SurfaceCard
 import app.exitplan.mobile.ui.components.feedbackTone
 import app.exitplan.mobile.ui.model.AlertSeverity
@@ -39,6 +38,7 @@ import app.exitplan.mobile.ui.theme.ExitPlanColors
 @Composable
 fun AlertsTabContent(
     alerts: List<ExitAlert>,
+    locked: Boolean = false,
     onOpenToken: (mint: String) -> Unit,
     onQuickSell: (alert: ExitAlert) -> Unit,
     modifier: Modifier = Modifier,
@@ -51,8 +51,8 @@ fun AlertsTabContent(
         if (alerts.isEmpty()) {
             item {
                 FeedbackCard(
-                    title = "No alerts yet",
-                    message = "You’ll see alerts here when an active plan reaches a threshold.",
+                    title = if (locked) "Private alerts" else "No alerts yet",
+                    message = if (locked) "Open Profile and tap Verify wallet to load your plans and alerts." else "You’ll see alerts here when an active plan reaches a threshold.",
                     icon = LineIcon.Bell,
                     tone = FeedbackTone.Info,
                 )
@@ -82,14 +82,38 @@ private fun AlertCard(
     val tone = alert.severity.feedbackTone()
 
     SurfaceCard {
-        Row(
-            modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Open token details", onClick = onInspect)
-                .padding(horizontal = 14.dp, vertical = 14.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(role = Role.Button, onClickLabel = "Open token details", onClick = onInspect)
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            FeedbackIcon(if (alert.severity == AlertSeverity.Info) LineIcon.Bell else LineIcon.Warning, tone)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                StatusBadge("${alert.symbol} · ${alert.severity.name}", tint = tone.foreground, background = tone.background)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.size(7.dp).background(tone.foreground, CircleShape))
+                    Text(
+                        text = "${alert.symbol} · ${alert.severity.name}",
+                        color = tone.foreground,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                Text(
+                    text = alert.timeAgo,
+                    color = ExitPlanColors.TextMuted,
+                    fontSize = 11.sp,
+                )
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
                     text = alert.title,
                     color = ExitPlanColors.TextPrimary,
@@ -98,34 +122,43 @@ private fun AlertCard(
                     fontWeight = FontWeight.SemiBold,
                 )
                 if (alert.detail.isNotBlank()) {
-                    Text(alert.detail, color = ExitPlanColors.TextSecondary, fontSize = 12.sp, lineHeight = 17.sp)
+                    Text(
+                        text = alert.detail,
+                        color = ExitPlanColors.TextSecondary,
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp,
+                    )
                 }
             }
-            Glyph(LineIcon.ChevronRight, ExitPlanColors.TextMuted, Modifier.align(Alignment.CenterVertically).size(14.dp))
-        }
-        HorizontalDivider(color = ExitPlanColors.Divider)
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = alert.timeAgo,
-                modifier = Modifier.weight(1f),
-                color = ExitPlanColors.TextSecondary,
-                fontSize = 12.sp,
-                lineHeight = 16.sp,
-            )
-            ExitPlanButton(
-                label = "Review ${alert.suggestedSellPct}% sale",
-                icon = LineIcon.ArrowUp,
-                variant = if (alert.severity == AlertSeverity.Critical) {
-                    ExitPlanButtonVariant.Primary
-                } else {
-                    ExitPlanButtonVariant.Secondary
-                },
-                onClick = onQuickSell,
-            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Inspect token",
+                        color = ExitPlanColors.TextSecondary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Glyph(LineIcon.ChevronRight, ExitPlanColors.TextMuted, Modifier.size(12.dp))
+                }
+                ExitPlanButton(
+                    label = "Sell ${alert.suggestedSellPct}%",
+                    icon = LineIcon.ArrowUp,
+                    variant = if (alert.severity == AlertSeverity.Critical) {
+                        ExitPlanButtonVariant.Primary
+                    } else {
+                        ExitPlanButtonVariant.Secondary
+                    },
+                    onClick = onQuickSell,
+                )
+            }
         }
     }
 }

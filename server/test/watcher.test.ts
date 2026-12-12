@@ -59,3 +59,30 @@ test('watcher uses measured reserve decline and records the alert once', async (
   assert.equal(pushes[0].deepLink, 'exyt://alerts');
   assert.equal(pushes[0].openSell, false);
 });
+
+test('delivery retry survives restart and is independent of rule cooldown', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'exyt-push-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const store = new PlansStore(new FilePlanStorage(dir));
+  const plan = store.upsertPlan({ owner: 'a', mint: 'm', plan: normalizePlanInput({ maxExitCostPct: 5 }) });
+  store.registerDevice('a', 'device');
+  const now = Date.now();
+  store.recordObservation('a', 'm', plan.updatedAt, { exitCost100Pct: 12 }, now);
+  const [first] = store.claimDeliveries(now);
+  const resumed = new PlansStore(new FilePlanStorage(dir));
+  assert.deepEqual(resumed.claimDeliveries(now + 1), []);
+  assert.equal(resumed.claimDeliveries(now + 300000)[0].key, first.key);
+  resumed.acknowledgeDelivery(first.key);
+  assert.deepEqual(resumed.claimDeliveries(now + 600000), []);
+  assert.equal(resumed.getAlerts('a').length, 1);
+});
+
+test('demo history stores one measured point per five minutes', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'exyt-history-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const store = new PlansStore(new FilePlanStorage(dir));
+  store.recordDemoCost('m', 300000, 7);
+  store.recordDemoCost('m', 300002, 6);
+  store.recordDemoCost('m', 600000, NaN);
+  assert.deepEqual(store.getCostHistory('demo','m'), [{ ts: 300000, costPct: 7 }]);
+});

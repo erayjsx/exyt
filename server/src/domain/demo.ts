@@ -21,12 +21,12 @@ export const DEMO_TOKENS = [
     defaultPlan: {
       armed: true,
       maxExitCostPct: 10,
-      liquidityDrop6hPct: 25,
-      whaleAlert: true,
+      liquidityDropPct: 25,
+      whaleAlertEnabled: true,
       defaultSellPct: 25,
       takeProfitSteps: [
-        { multiple: 2, sellPct: 25 },
-        { multiple: 4, sellPct: 25 },
+        { multiplier: 2, sellPct: 25 },
+        { multiplier: 4, sellPct: 25 },
       ],
       triggerMode: 'AlertAndSell',
     },
@@ -42,10 +42,10 @@ export const DEMO_TOKENS = [
     defaultPlan: {
       armed: true,
       maxExitCostPct: 8,
-      liquidityDrop6hPct: 25,
-      whaleAlert: true,
+      liquidityDropPct: 25,
+      whaleAlertEnabled: true,
       defaultSellPct: 25,
-      takeProfitSteps: [{ multiple: 2, sellPct: 25 }],
+      takeProfitSteps: [{ multiplier: 2, sellPct: 25 }],
       triggerMode: 'AlertAndSell',
     },
   },
@@ -60,10 +60,10 @@ export const DEMO_TOKENS = [
     defaultPlan: {
       armed: true,
       maxExitCostPct: 6,
-      liquidityDrop6hPct: 20,
-      whaleAlert: true,
+      liquidityDropPct: 20,
+      whaleAlertEnabled: true,
       defaultSellPct: 25,
-      takeProfitSteps: [{ multiple: 2, sellPct: 25 }],
+      takeProfitSteps: [{ multiplier: 2, sellPct: 25 }],
       triggerMode: 'AlertOnly',
     },
   },
@@ -98,7 +98,7 @@ export function findDemoToken(mint: string) {
 interface DemoPosition {
   mint: string;
   symbol: string;
-  exitCost100Pct: number;
+  exitCost100Pct: number | null;
   coinGeckoValueUsd?: number;
   exitProceedsUsd?: number;
   plan?: { defaultSellPct: number } | null;
@@ -106,7 +106,7 @@ interface DemoPosition {
 
 export function buildDemoAlerts(positions: DemoPosition[]) {
   const now = Date.now();
-  const sorted = [...positions].sort((a, b) => (b.exitCost100Pct || 0) - (a.exitCost100Pct || 0));
+  const sorted = positions.filter(p => p.exitCost100Pct !== null).sort((a, b) => (b.exitCost100Pct || 0) - (a.exitCost100Pct || 0));
   const alerts = [];
 
   const top = sorted[0];
@@ -117,9 +117,9 @@ export function buildDemoAlerts(positions: DemoPosition[]) {
       id: `demo-cost-${top.mint}`,
       mint: top.mint,
       symbol: top.symbol,
-      title: `${top.symbol} 100% exit cost is ${cost.toFixed(1)}%`,
+      title: `Demo · ${top.symbol} 100% exit cost is ${cost.toFixed(1)}%`,
       detail: `Live CoinGecko spot $${Number(top.coinGeckoValueUsd || 0).toFixed(0)} vs $${Number(top.exitProceedsUsd || 0).toFixed(0)} real exit · Review ${pct}% slice`,
-      ts: now - 4 * 60_000,
+      ts: now,
       severity: cost >= 8 ? 'Critical' : cost >= 3 ? 'Warning' : 'Info',
       suggestedSellPct: pct,
     });
@@ -133,9 +133,9 @@ export function buildDemoAlerts(positions: DemoPosition[]) {
       id: `demo-watch-${second.mint}`,
       mint: second.mint,
       symbol: second.symbol,
-      title: `${second.symbol} exit plan armed`,
-      detail: `Current full-exit cost ${cost.toFixed(1)}% · Watching 6h liquidity and slippage every 5 min`,
-      ts: now - 38 * 60_000,
+      title: `Demo · ${second.symbol} plan preview`,
+      detail: `Current full-exit cost ${cost.toFixed(1)}% · Example alert only`,
+      ts: now,
       severity: cost >= 6 ? 'Warning' : 'Info',
       suggestedSellPct: pct,
     });
