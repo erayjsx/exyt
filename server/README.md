@@ -32,6 +32,8 @@ Worker ayarları `wrangler.jsonc` içindedir. `COINGECKO_API_KEY`, `JUPITER_API_
 
 ## Firebase bildirimleri
 
+Profildeki **Test push delivery** düğmesi `POST /preview/push` üzerinden yalnızca sabit bir demo uyarısı gönderir. `PREVIEW_LIMIT` cihaz ve IP başına dakikada iki isteğe izin verir. Test, kullanıcı planlarını ve kayıtlı cihaz listesini değiştirmez. Firebase’in isteği kabul etmesi tek başına telefonda gösterildiğini doğrulamaz.
+
 Android uygulaması Firebase'deki `exyt-mobile` projesine `app.exitplan.mobile` paket adıyla kayıtlıdır. Android SDK yapılandırmasını repo kökünde `firebase apps:sdkconfig android --project exyt-mobile --out app/google-services.json` ile indirebilirsin. Bu dosya yerelde tutulur. Bildirim gönderme anahtarı Worker'ın `FIREBASE_SERVICE_ACCOUNT_JSON` secret'ıdır.
 
 Bildirim izni verildiğinde uygulama cihaz token'ını aktif planla birlikte kaydeder. Mevcut bir plan için Profil'deki **Enable push alerts** seçeneğiyle de bu cihazı kaydedebilirsin.

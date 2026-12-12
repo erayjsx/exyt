@@ -443,6 +443,14 @@ class ExitPlanApi(
         walletRequest(owner, signIn, "DELETE", "/plans/$encodedMint?owner=$encodedOwner", null)
     }
 
+    suspend fun sendPreview(token: String) {
+        val result = requestJson(
+            "POST", "$baseUrl/preview/push", JSONObject().put("fcmToken", token),
+            followRedirects = false,
+        )
+        check(result.optBoolean("accepted")) { "Push was not accepted" }
+    }
+
     suspend fun registerDevice(owner: String, fcmToken: String, signIn: WalletSignIn): Result<Unit> = runCatching {
         walletRequest(owner, signIn, "POST", "/devices", deviceRegistration(owner, fcmToken))
     }

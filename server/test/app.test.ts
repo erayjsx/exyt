@@ -79,3 +79,11 @@ test('missing or unrelated pool metadata never proves revoked authorities', asyn
   assert.equal(match.mintAuthorityActive, false);
   assert.equal(match.freezeAuthorityActive, true);
 });
+
+test('preview rejects invalid destinations and stops before FCM on quota exhaustion', async () => {
+  const post = (fcmToken: string) => app.request('/preview/push', {
+    method: 'POST', body: JSON.stringify({ fcmToken }),
+  }, { previewLimit: { limit: async () => ({ success: false }) } });
+  assert.equal((await post('/topics/all')).status, 400);
+  assert.equal((await post('a'.repeat(150))).status, 429);
+});

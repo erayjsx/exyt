@@ -40,6 +40,7 @@ class ExitPlanMessagingService : FirebaseMessagingService() {
             title = title,
             detail = data["detail"].orEmpty(),
             openSell = data["openSell"] != "false",
+            demo = data["preview"] == "true",
         )
     }
 

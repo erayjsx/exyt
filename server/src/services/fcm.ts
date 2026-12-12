@@ -20,6 +20,7 @@ export interface PushMessage {
   };
   deepLink: string;
   openSell?: boolean;
+  preview?: boolean;
 }
 
 let cachedToken: { accessToken: string; expiresAtMs: number } | null = null;
@@ -105,7 +106,7 @@ async function getAccessToken(serviceAccount: ServiceAccount, fetchImpl = fetch)
  * and renders a lock-screen notification opening exitplan://sell?...
  */
 export async function sendFcmAlert(
-  { fcmToken, alert, deepLink, openSell = true }: PushMessage,
+  { fcmToken, alert, deepLink, openSell = true, preview = false }: PushMessage,
   fetchImpl = fetch,
 ) {
   const serviceAccount = loadServiceAccount();
@@ -132,6 +133,7 @@ export async function sendFcmAlert(
         severity: String(alert.severity || 'Critical'),
         deepLink: String(deepLink || ''),
         openSell: String(openSell),
+        preview: String(preview),
       },
     },
   };

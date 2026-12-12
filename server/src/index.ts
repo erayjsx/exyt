@@ -7,7 +7,7 @@ export { PlanStorage } from './storage/plan-storage.ts';
 
 export default {
   fetch(request, env, ctx) {
-    return app.fetch(request, { store: env.PLANS.getByName('exit-plan') }, ctx);
+    return app.fetch(request, { store: env.PLANS.getByName('exit-plan'), previewLimit: env.PREVIEW_LIMIT }, ctx);
   },
   async scheduled(controller, env) {
     const store = env.PLANS.getByName('exit-plan');

@@ -15,7 +15,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
+import android.widget.Toast
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.platform.LocalContext
+import app.exitplan.mobile.widget.ExitWidget
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
@@ -61,6 +68,7 @@ fun ProfileTabContent(
     onRegisterPush: (() -> Unit)? = null,
     pushNotice: String? = null,
 ) {
+    val context = LocalContext.current
     LazyColumn(
         modifier = modifier.fillMaxSize().background(ExitPlanColors.Background),
         contentPadding = PaddingValues(start = 18.dp, top = 8.dp, end = 18.dp, bottom = 112.dp),
@@ -124,16 +132,36 @@ fun ProfileTabContent(
             }
         }
 
+        item {
+            SectionLabel("Phone tools", modifier = Modifier.padding(bottom = 8.dp))
+            SurfaceCard {
+                SheetListItem(
+                    title = "Test push delivery",
+                    subtitle = "Receive a demo notification through Firebase.",
+                    icon = LineIcon.Bell,
+                    onClick = onSendTestNotification,
+                )
+                SheetListItem(
+                    title = "Add home screen widget",
+                    subtitle = "Starts with demo balances. Tap Refresh for new quotes.",
+                    icon = LineIcon.Home,
+                    onClick = {
+                        if (!ExitWidget.pin(context)) {
+                            Toast.makeText(context, "Long press Home → Widgets → exyt", Toast.LENGTH_LONG).show()
+                        }
+                    },
+                    showDivider = !isDemoMode && walletState.address != null,
+                )
+                if (!isDemoMode && walletState.address != null) {
+                    WidgetAccountChoice(walletState.address)
+                }
+            }
+        }
+
         if (BuildConfig.DEBUG) {
             item {
                 SectionLabel("Developer tools", modifier = Modifier.padding(bottom = 8.dp))
                 SurfaceCard {
-                    SheetListItem(
-                        title = "Send test notification",
-                        subtitle = "Sends a notification that opens the Sell screen.",
-                        icon = LineIcon.Bell,
-                        onClick = onSendTestNotification,
-                    )
                     SheetListItem(
                         title = "Preview sell alert",
                         icon = LineIcon.ExternalLink,
@@ -258,4 +286,30 @@ private fun formatSkrBalance(amount: Double): String = when {
     amount >= 1_000_000 -> String.format(Locale.US, "%.2fM SKR", amount / 1_000_000.0)
     amount >= 100 -> String.format(Locale.US, "%,.0f SKR", amount)
     else -> String.format(Locale.US, "%,.2f SKR", amount)
+}
+
+@Composable
+private fun WidgetAccountChoice(wallet: String) {
+    val context = LocalContext.current
+    var usingWallet by remember(wallet) { mutableStateOf(ExitWidget.owner(context) == wallet) }
+    SheetListItem(
+        title = if (usingWallet) "Hide balances on widget" else "Show my balances on widget",
+        subtitle = if (usingWallet) "Switch every exyt widget back to demo." else "Visible to anyone who can see your home screen.",
+        icon = LineIcon.Eye,
+        onClick = {
+            val installed = ExitWidget.installed(context)
+            val reset = ExitWidget.owner(context) == wallet
+            if (installed) {
+                ExitWidget.select(context, if (reset) null else wallet)
+                usingWallet = !reset
+            }
+            val message = when {
+                !installed -> "Add the widget first"
+                reset -> "Demo widget enabled"
+                else -> "Widget now shows your wallet"
+            }
+            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+        },
+        showDivider = false,
+    )
 }

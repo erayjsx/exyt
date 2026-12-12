@@ -7,6 +7,7 @@ import { adminRoutes } from './routes/admin.ts';
 import type { ApiEnv } from './routes/context.ts';
 import { portfolioRoutes } from './routes/portfolio.ts';
 import { swapRoutes } from './routes/swaps.ts';
+import { previewRoutes } from './routes/preview.ts';
 import { walletRoutes } from './routes/wallet.ts';
 import { isFcmConfigured } from './services/fcm.ts';
 
@@ -38,3 +39,4 @@ app.route('/', portfolioRoutes);
 app.route('/', walletRoutes);
 app.route('/', swapRoutes);
 app.route('/', adminRoutes);
+app.route('/', previewRoutes);

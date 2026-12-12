@@ -112,6 +112,7 @@ object ExitPlanDestinations {
 }
 
 sealed interface PendingDeepLink {
+    data class Widget(val demo: Boolean) : PendingDeepLink
     data object Alerts : PendingDeepLink
     data class Sell(val mint: String, val pct: Int, val reason: String?, val demo: Boolean = false) : PendingDeepLink
 }
@@ -147,6 +148,13 @@ fun ExitPlanApp(
 
     LaunchedEffect(walletState.address) {
         portfolioViewModel.onWalletChanged(walletState.address)
+    }
+
+    LaunchedEffect(walletState.isRestored, walletState.address) {
+        val selected = app.exitplan.mobile.widget.ExitWidget.owner(context)
+        if (walletState.isRestored && selected != null && selected != walletState.address) {
+            app.exitplan.mobile.widget.ExitWidget.select(context, null)
+        }
     }
 
     LaunchedEffect(walletState.message) {
@@ -221,6 +229,12 @@ fun ExitPlanApp(
     LaunchedEffect(pendingDeepLink, appStage) {
         if (pendingDeepLink != null && appStage == AppStage.Main) {
             when (pendingDeepLink) {
+                is PendingDeepLink.Widget -> {
+                    if (pendingDeepLink.demo && !portfolio.isDemoMode) portfolioViewModel.enterDemoMode()
+                    if (!pendingDeepLink.demo && portfolio.isDemoMode) portfolioViewModel.exitDemoMode(walletState.address)
+                    navController.popBackStack(ExitPlanDestinations.HOME, inclusive = false)
+                    tabPager.scrollToPage(HomeTab.Home.ordinal)
+                }
                 PendingDeepLink.Alerts -> {
                     navController.popBackStack(ExitPlanDestinations.HOME, inclusive = false)
                     tabPager.scrollToPage(HomeTab.Alerts.ordinal)
@@ -473,26 +487,22 @@ fun ExitPlanApp(
                                             },
                                             onSendTestNotification = {
                                                 onRequestNotificationPermission { granted ->
-                                                    if (granted) {
-                                                        ExitPlanNotifications.showAlertNotification(
-                                                            context = context,
-                                                            mint = demoAlert.mint,
-                                                            symbol = demoAlert.symbol,
-                                                            pct = demoAlert.suggestedSellPct,
-                                                            title = demoAlert.title,
-                                                            detail = demoAlert.detail,
-                                                        )
+                                                    val deviceToken = fcmToken
+                                                    if (!granted || deviceToken == null) {
+                                                        ExitPlanMessaging.refreshToken(context)
                                                         toastController.show(
-                                                            title = "Test alert sent",
-                                                            subtitle = "Check your notification shade.",
-                                                            tone = FeedbackTone.Success,
-                                                        )
-                                                    } else {
-                                                        toastController.show(
-                                                            title = "Notifications blocked",
-                                                            subtitle = "Allow notifications in Android Settings.",
+                                                            title = if (granted) "Device is registering. Try again shortly." else "Allow notifications to test delivery",
                                                             tone = FeedbackTone.Warning,
                                                         )
+                                                    } else scope.launch {
+                                                        try {
+                                                            portfolioViewModel.api.sendPreview(deviceToken)
+                                                            toastController.show("Test accepted by Firebase", subtitle = "Check your notifications.", tone = FeedbackTone.Success)
+                                                        } catch (e: kotlinx.coroutines.CancellationException) {
+                                                            throw e
+                                                        } catch (e: Exception) {
+                                                            toastController.show("Test unavailable", subtitle = e.message, tone = FeedbackTone.Error)
+                                                        }
                                                     }
                                                 }
                                             },

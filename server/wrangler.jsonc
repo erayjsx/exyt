@@ -9,6 +9,9 @@
     "bindings": [{ "name": "PLANS", "class_name": "PlanStorage" }]
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["PlanStorage"] }],
+  "ratelimits": [
+    { "name": "PREVIEW_LIMIT", "namespace_id": "1201", "simple": { "limit": 2, "period": 60 } }
+  ],
   "triggers": { "crons": ["*/5 * * * *"] },
   "dev": { "port": 3000 }
 }

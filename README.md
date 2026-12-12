@@ -2,7 +2,7 @@
 
 **Know your real exit before liquidity fades.**
 
-[Download signed APK](https://github.com/erayjsx/exyt/releases/download/v1.1.0/app-release.apk) · [Watch the 80-second demo](https://exyt-api.erayjs.workers.dev/exyt-demo.mp4) · [Project site](https://exyt-api.erayjs.workers.dev/) · [Release notes](https://github.com/erayjsx/exyt/releases/tag/v1.1.0)
+[Download signed APK](https://github.com/erayjsx/exyt/releases/download/v1.2.0/app-release.apk) · [Watch the 80-second demo](https://exyt-api.erayjs.workers.dev/exyt-demo.mp4) · [Project site](https://exyt-api.erayjs.workers.dev/) · [Release notes](https://github.com/erayjsx/exyt/releases/tag/v1.2.0)
 
 exyt compares the spot value of your Solana tokens with the estimated USDC you could receive by selling them. Choose a sale size, monitor liquidity and review the latest Jupiter order before signing. No server-side automatic sales.
 
@@ -19,6 +19,12 @@ exyt compares the spot value of your Solana tokens with the estimated USDC you c
 - **Package ID:** `app.exitplan.mobile`
 
 ---
+
+## Try the phone features without funds
+
+- **Profile → Test push delivery** sends a fixed sample through the live Worker and Firebase to this installation. Allow notifications. Tap the notification to open a simulated 25% SAMO sale. The preview does not save the device token or create a plan. Delivery is rate limited to two requests per minute per device and IP.
+- **Profile → Add home screen widget** requests a 4×2 widget. If your launcher blocks pinning or no widget appears, long press the home screen and select **Widgets → exyt**. The widget starts with demo balances. It shows the USD exit estimate, spot comparison, quote coverage, largest exit cost and fetch time. Tap Refresh for another snapshot. Android schedules background updates about every 30 minutes and can defer them.
+- **Profile → Show my balances on widget** opts all installed exyt widgets into the connected wallet. Anyone who can see your home screen can see these estimates. Select **Hide balances on widget** or disconnect to return to demo mode. No wallet session or plan data is sent by the widget.
 
 ## Why exyt?
 
@@ -98,7 +104,7 @@ flowchart LR
   - `src/services/` — CoinGecko Pro, Jupiter Swap v2, Solana RPC + SGT, SIWS auth, FCM HTTP v1
   - `src/domain/` — Exit ladder math, rule evaluation, 5-minute watcher
   - `src/storage/` — Durable Object SQLite persistence (`PlanStorage`)
-  - `test/` — 24 automated unit & integration tests
+  - `test/` — 25 automated unit & integration tests
 
 ---
 
@@ -170,10 +176,12 @@ Missing quotes are excluded from portfolio totals. A quote is an estimate, not g
 
 The watcher collects five-minute observations for armed plans and the demo portfolio. Charts need two measurements. A six-hour comparison needs a measured baseline for the same pool. A failed push can be retried on the next two ticks while the plan is unchanged.
 
+On a physical Android 15 phone, the v1.2.0 widget loaded five demo quotes, refreshed and opened exyt. A test sent via the deployed Worker and FCM arrived with the app in the background and opened the simulated sale review.
+
 The demo video uses the Solana Fake Wallet for message signing and a local notification preview. It does not show a mainnet trade or remote push delivery.
 
 The [Android identity file](https://exyt-api.erayjs.workers.dev/.well-known/assetlinks.json) must match the signing certificate. If you fork the app, configure your own domain in Android and the Worker, replace the certificate fingerprint and publish the matching assets.
 
 ## Built Since December 1, 2026
 
-All Android Jetpack Compose screens, MWA / SIWS / SGT wallet integration, FCM lock-screen alert pipeline, Cloudflare Workers + Durable Objects SQLite backend, CoinGecko Pro onchain data pipeline, and test suites (24 backend tests and Android unit tests) were built fresh for the December 2026 Superteam Long Tail track.
+All Android Jetpack Compose screens, MWA / SIWS / SGT wallet integration, FCM lock-screen alert pipeline, Cloudflare Workers + Durable Objects SQLite backend, CoinGecko Pro onchain data pipeline, and test suites (25 backend tests and 9 Android unit tests) were built fresh for the December 2026 Superteam Long Tail track.

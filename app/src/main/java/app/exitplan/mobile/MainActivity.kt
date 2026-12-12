@@ -103,6 +103,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun parseDeepLink(intent: Intent?): PendingDeepLink? {
+        if (intent?.hasExtra("widgetDemo") == true) {
+            return PendingDeepLink.Widget(intent.getBooleanExtra("widgetDemo", true))
+        }
         val uri: Uri? = intent?.data
         if (uri != null && (uri.scheme == "exyt" || uri.scheme == "exitplan")) {
             if (uri.host == "alerts") return PendingDeepLink.Alerts

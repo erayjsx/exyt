@@ -2,7 +2,7 @@ import type { Context } from 'hono';
 import { InvalidRequest } from '../lib/request-validation.ts';
 import type { PlanStore } from '../storage/plans.ts';
 
-export type ApiEnv = { Bindings: { store: PlanStore } };
+export type ApiEnv = { Bindings: { store: PlanStore; previewLimit?: { limit(input: {key: string}): Promise<{success: boolean}> } } };
 
 export async function readJson(c: Context<ApiEnv>): Promise<Record<string, unknown>> {
   const body = await c.req.text();
