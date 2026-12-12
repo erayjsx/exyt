@@ -2,7 +2,7 @@
 
 **Know your real exit before liquidity fades.**
 
-[Download signed APK](https://github.com/erayjsx/exyt/releases/download/v1.2.2/app-release.apk) · [Watch the 40-second demo](https://exyt-api.erayjs.workers.dev/exyt-demo.mp4) · [Project site](https://exyt-api.erayjs.workers.dev/) · [Release notes](https://github.com/erayjsx/exyt/releases/tag/v1.2.2)
+[Download signed APK](https://github.com/erayjsx/exyt/releases/download/v1.2.2/app-release.apk) · [Watch on YouTube (40s)](https://youtu.be/_y6QAxoTxCY) · [Project site](https://exyt-api.erayjs.workers.dev/) · [Release notes](https://github.com/erayjsx/exyt/releases/tag/v1.2.2)
 
 exyt compares the spot value of your Solana tokens with the estimated USDC you could receive by selling them. Choose a sale size, monitor liquidity and review the latest order before signing. No server-side automatic sales.
 
@@ -178,12 +178,12 @@ The watcher collects five-minute observations for armed plans and the demo portf
 
 On a physical Android 15 phone, the v1.2.0 widget loaded five demo quotes, refreshed and opened exyt. A test sent via the deployed Worker and FCM arrived with the app in the background and opened the simulated sale review.
 
-The [40-second Android walkthrough](https://exyt-api.erayjs.workers.dev/exyt-demo.mp4) combines emulator footage with redacted exyt screens from a physical Android phone. At 0:08, the phone shows the sign-in flow and verified status after signing in Solflare with v1.2.2. At 0:16, the walkthrough switches to demo holdings. At 0:30, a Firebase test notification opens a simulated sale of 25% of the SAMO balance. No market trigger or mainnet trade occurs.
+The [40-second Android walkthrough](https://youtu.be/_y6QAxoTxCY) combines emulator footage with redacted exyt screens from a physical Android phone. At 0:08, the phone shows the sign-in flow and verified status after signing in Solflare with v1.2.2. At 0:16, the walkthrough switches to demo holdings. At 0:30, a Firebase test notification opens a simulated sale of 25% of the SAMO balance. No market trigger or mainnet trade occurs.
 
-[English captions](https://exyt-api.erayjs.workers.dev/exyt.en.vtt) · [Video production notes](tools/remotion/README.md)
+[Direct MP4](https://exyt-api.erayjs.workers.dev/exyt-demo.mp4) · [English captions](https://exyt-api.erayjs.workers.dev/exyt.en.vtt) · [Video production notes](tools/remotion/README.md)
 
 The [Android identity file](https://exyt-api.erayjs.workers.dev/.well-known/assetlinks.json) must match the signing certificate. If you fork the app, configure your own domain in Android and the Worker, replace the certificate fingerprint and publish the matching assets.
 
 ## Built Since December 1, 2026
 
-All Android Jetpack Compose screens, MWA / SIWS / SGT wallet integration, FCM lock-screen alert pipeline, Cloudflare Workers + Durable Objects SQLite backend, CoinGecko Pro onchain data pipeline, and test suites (25 backend tests and 10 Android unit tests) were built fresh for the December 2026 Superteam Long Tail track.
+All Android Jetpack Compose screens, MWA / SIWS / SGT wallet integration, FCM lock-screen alert pipeline, Cloudflare Workers + Durable Objects SQLite backend, CoinGecko Pro onchain data pipeline, and test suites (25 backend tests and 13 Android unit tests) were built fresh for the December 2026 Superteam Long Tail track.
