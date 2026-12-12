@@ -1,5 +1,7 @@
 # Exit Plan: proje ve kod planı
 
+**Yayın ve başvuru** — [exyt v1.2.0 final demo videosu ve Superteam başvuru planı](docs/FINAL_DEMO_PLAN.md) · 12 Aralık 2026
+
 Son güncelleme: 10 Aralık 2026
 
 Superteam "Long Tail: Seeker Mobile Apps with CoinGecko Data" track'i için. Teslim 15 Aralık 23:59 UTC (Türkiye saatiyle 16 Aralık 02:59). Sonuçlar 22 Aralık.

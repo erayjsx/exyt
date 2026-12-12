@@ -2,7 +2,7 @@
 
 **Know your real exit before liquidity fades.**
 
-[Download signed APK](https://github.com/erayjsx/exyt/releases/download/v1.2.0/app-release.apk) · [Watch the 80-second demo](https://exyt-api.erayjs.workers.dev/exyt-demo.mp4) · [Project site](https://exyt-api.erayjs.workers.dev/) · [Release notes](https://github.com/erayjsx/exyt/releases/tag/v1.2.0)
+[Download signed APK](https://github.com/erayjsx/exyt/releases/download/v1.2.0/app-release.apk) · [Watch the 100-second demo](https://exyt-api.erayjs.workers.dev/exyt-demo.mp4) · [Project site](https://exyt-api.erayjs.workers.dev/) · [Release notes](https://github.com/erayjsx/exyt/releases/tag/v1.2.0)
 
 exyt compares the spot value of your Solana tokens with the estimated USDC you could receive by selling them. Choose a sale size, monitor liquidity and review the latest Jupiter order before signing. No server-side automatic sales.
 
@@ -10,7 +10,7 @@ exyt compares the spot value of your Solana tokens with the estimated USDC you c
 
 1. Install the release APK and connect an MWA-compatible wallet. An unfunded wallet works for verification.
 2. Open **Profile → Verify wallet** and approve the sign-in message for `exyt-api.erayjs.workers.dev`. This unlocks private alerts and plans. No funds move.
-3. Choose **Explore demo wallet** from onboarding or switch wallets. Compare 10%, 25%, 50% and 100% of SAMO. Demo balances, SKR benefits, notifications and sales are simulated. Quotes use market data and the chart uses measured snapshots for the original demo balance. Refresh to reset demo holdings.
+3. Choose **Explore demo wallet** from onboarding or switch wallets. Compare 10%, 25%, 50% and 100% of SAMO. Demo balances, SKR benefits, threshold events and sales are simulated. Quotes use market data and the chart uses measured snapshots for the original demo balance. Refresh to reset demo holdings.
 4. For real alerts, switch back to your wallet, enable notifications and save a plan. A notification opens the sale review or alerts tab. Live swaps use **mainnet** and require a separate wallet approval.
 
 - **Live API:** `https://exyt-api.erayjs.workers.dev` (`GET /health`)
@@ -166,9 +166,9 @@ apksigner verify --print-certs app/build/outputs/apk/release/app-release.apk
 
 ## Screenshots
 
-| Fake Wallet identity | Portfolio | Demo notification | Review a sale |
+| Fake Wallet identity | Portfolio | Firebase test and widget | Review a sale |
 | --- | --- | --- | --- |
-| ![Fake Wallet verifies exyt](docs/screenshots/06-wallet.png) | ![Holdings](docs/screenshots/02-home.png) | ![Local demo alert](docs/screenshots/07-notification.png) | ![Sale](docs/screenshots/04-sell.png) |
+| ![Fake Wallet verifies exyt](docs/screenshots/06-wallet.png) | ![Holdings](docs/screenshots/02-home.png) | ![Firebase test notification above the exyt widget](docs/screenshots/08-firebase.png) | ![Sale](docs/screenshots/04-sell.png) |
 
 ## Data limits and verification
 
@@ -178,7 +178,9 @@ The watcher collects five-minute observations for armed plans and the demo portf
 
 On a physical Android 15 phone, the v1.2.0 widget loaded five demo quotes, refreshed and opened exyt. A test sent via the deployed Worker and FCM arrived with the app in the background and opened the simulated sale review.
 
-The demo video uses the Solana Fake Wallet for message signing and a local notification preview. It does not show a mainnet trade or remote push delivery.
+The [100-second Android walkthrough](https://exyt-api.erayjs.workers.dev/exyt-demo.mp4) uses emulator recordings. At 0:08 the widget opens the portfolio. At 0:19 Solana Fake Wallet connects and signs a message. At 1:06 the app requests a fixed test alert through the live Worker and Firebase. Tapping it opens a simulated 25% SAMO sale. No market trigger or mainnet trade occurs.
+
+[English captions](https://exyt-api.erayjs.workers.dev/exyt.en.vtt) · [Video production notes](tools/demo/README.md)
 
 The [Android identity file](https://exyt-api.erayjs.workers.dev/.well-known/assetlinks.json) must match the signing certificate. If you fork the app, configure your own domain in Android and the Worker, replace the certificate fingerprint and publish the matching assets.
 
