@@ -40,7 +40,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val seekerConnect = SeekerConnect(
         SeekerConnectConfig(
-            identity = DappIdentity("exyt", EXYT_IDENTITY_URI, "icon.png"),
+            identity = DappIdentity("exyt", EXYT_IDENTITY_URI, "exyt.png"),
             chain = "solana:mainnet",
         ),
         MwaSeekerLink(application),
@@ -70,6 +70,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         perform { seekerConnect.connect(host); null }
     }
 
+    private suspend fun awaitWalletReturn(host: ComponentActivity, owner: String) {
+        // MWA can deliver a signature before Android restores foreground networking.
+        host.lifecycle.withResumed { }
+        delay(450)
+        host.lifecycle.withResumed {
+            check(_uiState.value.address == owner) { "The connected wallet changed." }
+        }
+    }
+
     suspend fun verifyWallet(host: ComponentActivity, payload: SeekerSignInPayload): WalletSignInProof {
         val owner = checkNotNull(payload.address)
         check(_uiState.value.address == owner) { "Select the wallet you want to verify." }
@@ -77,10 +86,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         try {
             val result = seekerConnect.signIn(host, payload)
             check(result.address == owner) { "The signing wallet changed. Try again." }
-            // MWA can deliver the signature before Android restores network access.
-            host.lifecycle.withResumed { }
-            delay(450)
-            check(_uiState.value.address == owner) { "The connected wallet changed." }
+            awaitWalletReturn(host, owner)
             return WalletSignInProof(
                 signedMessageBase64 = Base64.encodeToString(result.signedMessage, Base64.NO_WRAP),
                 signatureBase64 = Base64.encodeToString(result.signature, Base64.NO_WRAP),
@@ -103,8 +109,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     ): Result<String> {
         _uiState.update { it.copy(isLoading = true, message = null) }
         return try {
+            val owner = checkNotNull(_uiState.value.address) { "Connect your wallet first." }
             val unsignedBytes = Base64.decode(unsignedTxBase64, Base64.DEFAULT)
             val signedBytes = seekerConnect.signTransactions(host, listOf(unsignedBytes)).single()
+            awaitWalletReturn(host, owner)
             val signedBase64 = Base64.encodeToString(signedBytes, Base64.NO_WRAP)
             Result.success(signedBase64)
         } catch (e: CancellationException) {

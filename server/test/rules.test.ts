@@ -65,3 +65,14 @@ test('evaluateRules returns nothing when plan is paused', () => {
   });
   assert.equal(alerts.length, 0);
 });
+
+test('liquidity alerts distinguish unavailable quotes from measured zeroes', () => {
+  const metrics = { liquidityChange6hPct: -30, exitCost100Pct: null };
+  const [unknown] = evaluateRules({ plan: basePlan, metrics });
+  assert.equal(unknown.detail, 'Exit quote unavailable');
+  const [zero] = evaluateRules({
+    plan: basePlan,
+    metrics: { ...metrics, exitCost100Pct: 0, buys1h: 0, sells1h: 0 },
+  });
+  assert.equal(zero.detail, 'Exit cost is 0.0% · 0 sells vs 0 buys in 1h');
+});

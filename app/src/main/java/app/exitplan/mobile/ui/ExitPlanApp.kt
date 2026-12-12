@@ -46,6 +46,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -54,7 +55,6 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
-import androidx.navigation.navDeepLink
 import app.exitplan.mobile.WalletUiState
 import app.exitplan.mobile.data.WalletSignIn
 import app.exitplan.mobile.ui.sell.executeReviewedSale
@@ -112,9 +112,10 @@ object ExitPlanDestinations {
 }
 
 sealed interface PendingDeepLink {
-    data class Widget(val demo: Boolean) : PendingDeepLink
-    data object Alerts : PendingDeepLink
-    data class Sell(val mint: String, val pct: Int, val reason: String?, val demo: Boolean = false) : PendingDeepLink
+    val demo: Boolean
+    data class Widget(override val demo: Boolean) : PendingDeepLink
+    data class Alerts(override val demo: Boolean) : PendingDeepLink
+    data class Sell(val mint: String, val pct: Int, val reason: String?, override val demo: Boolean = false) : PendingDeepLink
 }
 
 private enum class AppStage { Restoring, Onboarding, Main }
@@ -146,8 +147,14 @@ fun ExitPlanApp(
         portfolioViewModel.initBackendConfig(context)
     }
 
-    LaunchedEffect(walletState.address) {
-        portfolioViewModel.onWalletChanged(walletState.address)
+    LifecycleResumeEffect(portfolioViewModel) {
+        portfolioViewModel.checkSession()
+        portfolioViewModel.syncDevice()
+        onPauseOrDispose { }
+    }
+
+    LaunchedEffect(walletState.isRestored, walletState.address) {
+        if (walletState.isRestored) portfolioViewModel.onWalletChanged(walletState.address)
     }
 
     LaunchedEffect(walletState.isRestored, walletState.address) {
@@ -191,7 +198,7 @@ fun ExitPlanApp(
     val plans = portfolio.plans
     val liveWallet = walletState.address?.takeUnless { portfolio.isDemoMode }
     val hasLiveArmedPlan = liveWallet != null && portfolio.positionsOwner == liveWallet && plans.values.any { it.armed }
-    LaunchedEffect(liveWallet, fcmToken, notificationsAllowed, hasLiveArmedPlan, portfolio.backendUrl) {
+    LaunchedEffect(liveWallet, fcmToken, notificationsAllowed, hasLiveArmedPlan, portfolio.verified, portfolio.backendUrl) {
         val token = fcmToken
         if (notificationsAllowed && hasLiveArmedPlan && token != null) {
             portfolioViewModel.api.refreshDeviceRegistration(liveWallet, token)
@@ -207,11 +214,8 @@ fun ExitPlanApp(
     val tabScope = rememberCoroutineScope()
     val currentTab = if (currentRoute == ExitPlanDestinations.HOME) HomeTab.entries[tabPager.currentPage] else null
     val currentMint = backStackEntry?.arguments?.getString("mint")
-    val fallbackPosition = remember { SampleExitPlanData.positions.first() }
     val currentPosition = remember(positions, currentMint) {
         positions.firstOrNull { it.mint == currentMint }
-            ?: positions.firstOrNull()
-            ?: fallbackPosition
     }
 
     val openWallet = { showWalletSheet = true }
@@ -228,19 +232,21 @@ fun ExitPlanApp(
 
     LaunchedEffect(pendingDeepLink, appStage) {
         if (pendingDeepLink != null && appStage == AppStage.Main) {
+            val switched = pendingDeepLink.demo != portfolio.isDemoMode
+            if (switched) {
+                if (pendingDeepLink.demo) portfolioViewModel.enterDemoMode()
+                else portfolioViewModel.exitDemoMode(walletState.address)
+            }
             when (pendingDeepLink) {
                 is PendingDeepLink.Widget -> {
-                    if (pendingDeepLink.demo && !portfolio.isDemoMode) portfolioViewModel.enterDemoMode()
-                    if (!pendingDeepLink.demo && portfolio.isDemoMode) portfolioViewModel.exitDemoMode(walletState.address)
                     navController.popBackStack(ExitPlanDestinations.HOME, inclusive = false)
                     tabPager.scrollToPage(HomeTab.Home.ordinal)
                 }
-                PendingDeepLink.Alerts -> {
+                is PendingDeepLink.Alerts -> {
                     navController.popBackStack(ExitPlanDestinations.HOME, inclusive = false)
                     tabPager.scrollToPage(HomeTab.Alerts.ordinal)
                 }
                 is PendingDeepLink.Sell -> {
-                    if (pendingDeepLink.demo && !portfolio.isDemoMode) portfolioViewModel.enterDemoMode()
                     navController.navigate(
                         ExitPlanDestinations.sell(pendingDeepLink.mint, pendingDeepLink.pct, pendingDeepLink.reason),
                     ) {
@@ -248,7 +254,10 @@ fun ExitPlanApp(
                     }
                 }
             }
-            portfolioViewModel.refresh(walletState.address)
+            // Switching already refreshes. Preserve local simulated alerts when opening their tab.
+            if (!switched && !(pendingDeepLink is PendingDeepLink.Alerts && pendingDeepLink.demo)) {
+                portfolioViewModel.refresh(walletState.address)
+            }
             onConsumeDeepLink()
         }
     }
@@ -524,7 +533,7 @@ fun ExitPlanApp(
                 route = ExitPlanDestinations.TOKEN,
                 arguments = listOf(navArgument("mint") { type = NavType.StringType }),
             ) { entry ->
-                val mint = entry.arguments?.getString("mint") ?: fallbackPosition.mint
+                val mint = entry.arguments?.getString("mint") ?: return@composable
                 LaunchedEffect(mint, walletState.address, portfolio.isDemoMode) {
                     portfolioViewModel.loadTokenDetail(mint, walletState.address)
                 }
@@ -559,7 +568,7 @@ fun ExitPlanApp(
                 route = ExitPlanDestinations.PLAN,
                 arguments = listOf(navArgument("mint") { type = NavType.StringType }),
             ) { entry ->
-                val mint = entry.arguments?.getString("mint") ?: fallbackPosition.mint
+                val mint = entry.arguments?.getString("mint") ?: return@composable
                 LaunchedEffect(mint, walletState.address, portfolio.isDemoMode) {
                     portfolioViewModel.loadTokenDetail(mint, walletState.address)
                 }
@@ -707,14 +716,6 @@ fun ExitPlanApp(
                         defaultValue = null
                     },
                 ),
-                deepLinks = listOf(
-                    navDeepLink {
-                        uriPattern = "exyt://sell?mint={mint}&pct={pct}&reason={reason}"
-                    },
-                    navDeepLink {
-                        uriPattern = "exitplan://sell?mint={mint}&pct={pct}&reason={reason}"
-                    },
-                ),
             ) { entry ->
                 val mint = entry.arguments?.getString("mint")
                 val pct = entry.arguments?.getInt("pct") ?: 25
@@ -844,8 +845,11 @@ fun ExitPlanApp(
                                 delay(650)
                                 onStep(SellExecutionState.Executing)
                                 delay(550)
+                                if (!portfolioViewModel.applySimulatedDemoSell(position, sellPct)) {
+                                    onStep(SellExecutionState.Failed("Demo balance changed", "Refresh the quote and try again."))
+                                    return@SellScreen
+                                }
                                 completedDemoPosition = position
-                                portfolioViewModel.applySimulatedDemoSell(position.mint, sellPct)
                                 val proceeds = position.ladder.firstOrNull { it.pct == sellPct }?.proceedsUsdc
                                 onStep(SellExecutionState.Confirmed(null, "simulated", proceeds))
                                 return@SellScreen
@@ -903,7 +907,7 @@ fun ExitPlanApp(
         )
     }
 
-    if (showTokenActionsSheet && currentRoute == ExitPlanDestinations.TOKEN) {
+    if (showTokenActionsSheet && currentPosition != null && currentRoute == ExitPlanDestinations.TOKEN) {
         TokenActionsSheet(
             position = currentPosition,
             onRefresh = { portfolioViewModel.loadTokenDetail(currentPosition.mint, walletState.address, force = true) },

@@ -64,7 +64,7 @@ export async function buildExitLadder({
     slices.map(async (pct) => {
       const amount = sliceRawAmount(rawBalance, pct);
       const refUsd = rawToUiAmount(amount, decimals) * coinGeckoPriceUsd;
-      if (amount === '0' || !Number.isFinite(refUsd) || refUsd <= 0 || usdcPriceUsd <= 0) {
+      if (amount === '0' || !Number.isFinite(refUsd) || refUsd <= 0 || !Number.isFinite(usdcPriceUsd) || usdcPriceUsd <= 0) {
         return { pct, rawAmount: amount, proceedsUsd: 0, referenceUsd: round2(refUsd), exitCostPct: null, quoteAvailable: false };
       }
       try {
@@ -78,6 +78,7 @@ export async function buildExitLadder({
         const outUsdc = rawToUiAmount(outRaw, USDC_DECIMALS);
         if (!Number.isFinite(outUsdc) || outUsdc <= 0) throw new Error('No sell route');
         const proceedsUsd = outUsdc * usdcPriceUsd;
+        if (!Number.isFinite(proceedsUsd)) throw new Error('Invalid USD estimate');
         const exitCostPct = computeExitCostPct(refUsd, proceedsUsd);
         return {
           pct,

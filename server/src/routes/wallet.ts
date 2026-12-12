@@ -1,5 +1,5 @@
 import { Hono, type Context } from 'hono';
-import { normalizeDeviceToken, normalizePlanInput } from '../lib/request-validation.ts';
+import { InvalidRequest, normalizeDeviceToken, normalizePlanInput } from '../lib/request-validation.ts';
 import {
   checkHasSgt,
   getSkrBalance,
@@ -11,6 +11,12 @@ import {
 } from '../services/solana.ts';
 import { createWalletChallenge, getAuthenticatedWallet, isWalletAuthConfigured, verifyWalletChallenge } from '../services/wallet-auth.ts';
 import { readJson, type ApiEnv } from './context.ts';
+
+function deviceKey(value: unknown) {
+  if (value === undefined) return undefined; // v1.2.2 clients
+  if (typeof value !== 'string' || !/^[a-f0-9]{64}$/.test(value)) throw new InvalidRequest('Invalid device key');
+  return value;
+}
 
 export const walletRoutes = new Hono<ApiEnv>();
 
@@ -58,6 +64,7 @@ walletRoutes.put('/plans/:mint', async (c) => {
     mint,
     hasSgt,
     hasUnlimitedPlans,
+    deviceKey: deviceKey(body.deviceKey),
     plan,
   });
   return c.json({ plan: saved });
@@ -82,8 +89,16 @@ walletRoutes.post('/devices', async (c) => {
   }
   const authError = requireWallet(c, body.owner);
   if (authError) return authError;
-  await c.env.store.registerDevice(body.owner, normalizeDeviceToken(body.fcmToken));
+  await c.env.store.registerDevice(body.owner, normalizeDeviceToken(body.fcmToken), deviceKey(body.deviceKey));
   return c.json({ registered: true });
+});
+
+walletRoutes.post('/devices/revoke', async c => {
+  const body = await readJson(c);
+  const key = deviceKey(body.deviceKey);
+  if (!isValidSolanaAddress(body.owner) || !key) throw new InvalidRequest('Owner and device key required');
+  await c.env.store.revokeDevice(body.owner, key);
+  return c.json({ ok: true });
 });
 
 walletRoutes.get('/alerts', async (c) => {

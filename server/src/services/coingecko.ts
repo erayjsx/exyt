@@ -31,8 +31,9 @@ export interface TokenOverviewResult {
   priceUsd: number;
   topPoolAddress: string | null;
   reserveUsd: number;
-  buys1h: number;
-  sells1h: number;
+  primaryReserveUsd: number | null;
+  buys1h: number | null;
+  sells1h: number | null;
 }
 
 interface Holder {
@@ -135,13 +136,20 @@ function sanitizeImageUrl(raw: unknown) {
   return trimmed;
 }
 
+function tradeCount(value?: NumericValue) {
+  const count = nonNegativeNumber(value);
+  return count !== null && Number.isSafeInteger(count) ? count : null;
+}
+
 function parseOverviewResource(
   token: Resource<TokenOverviewAttributes> | undefined,
   includedPools: Resource<PoolAttributes>[],
   stale: boolean,
 ): TokenOverviewResult {
   const attrs = token?.attributes;
-  const topPool = includedPools[0];
+  const firstId = token?.relationships?.top_pools?.data?.[0]?.id;
+  const topPool = firstId ? includedPools.find(pool => pool.id === firstId) : includedPools[0];
+  const primaryReserveUsd = nonNegativeNumber(topPool?.attributes?.reserve_in_usd);
   const tx1h = topPool?.attributes?.transactions?.h1 || {};
   return {
     stale,
@@ -150,9 +158,10 @@ function parseOverviewResource(
     imageUrl: sanitizeImageUrl(attrs?.image_url),
     priceUsd: Number(attrs?.price_usd || 0),
     topPoolAddress: topPool?.attributes?.address || null,
-    reserveUsd: Number(topPool?.attributes?.reserve_in_usd || attrs?.total_reserve_in_usd || 0),
-    buys1h: Number(tx1h.buys || 0),
-    sells1h: Number(tx1h.sells || 0),
+    primaryReserveUsd,
+    reserveUsd: primaryReserveUsd ?? nonNegativeNumber(attrs?.total_reserve_in_usd) ?? 0,
+    buys1h: tradeCount(tx1h.buys),
+    sells1h: tradeCount(tx1h.sells),
   };
 }
 
@@ -237,8 +246,8 @@ export async function getTokenOverviewsBatch(
   return results;
 }
 
-function poolReserve(value?: NumericValue) {
-  if (value == null || value === '') return null;
+function nonNegativeNumber(value?: NumericValue) {
+  if (value == null || (typeof value === 'string' && !value.trim())) return null;
   const reserve = Number(value);
   return Number.isFinite(reserve) && reserve >= 0 ? reserve : null;
 }
@@ -253,17 +262,17 @@ export async function getTokenPools(mint: string, fetchImpl = fetch) {
   const pools = Array.isArray(res.data?.data) ? res.data.data : [];
   const primary = pools[0]?.attributes;
   const totalLiquidityUsd = pools.reduce(
-    (sum, p) => sum + (poolReserve(p?.attributes?.reserve_in_usd) ?? 0),
+    (sum, p) => sum + (nonNegativeNumber(p?.attributes?.reserve_in_usd) ?? 0),
     0,
   );
   const tx1h = primary?.transactions?.h1 || {};
   return {
     stale: res.stale,
     primaryPoolAddress: primary?.address || null,
-    primaryReserveUsd: poolReserve(primary?.reserve_in_usd),
+    primaryReserveUsd: nonNegativeNumber(primary?.reserve_in_usd),
     poolLiquidityUsd: totalLiquidityUsd,
-    buys1h: Number(tx1h.buys || 0),
-    sells1h: Number(tx1h.sells || 0),
+    buys1h: tradeCount(tx1h.buys),
+    sells1h: tradeCount(tx1h.sells),
   };
 }
 
@@ -281,12 +290,17 @@ export async function getTopHolders(mint: string, fetchImpl = fetch) {
   if (holders.length === 0) {
     return { stale: res.stale, top10HoldersPct: null, planRestricted: Boolean(res.planRestricted) };
   }
-  const top10Pct = holders
-    .slice(0, 10)
-    .reduce((sum, h) => sum + Number(h?.percentage ?? h?.attributes?.percentage ?? 0), 0);
+  let top10Pct = 0;
+  for (const holder of holders.slice(0, 10)) {
+    const share = nonNegativeNumber(holder?.percentage ?? holder?.attributes?.percentage);
+    if (share === null || share > 100) {
+      return { stale: res.stale, top10HoldersPct: null, planRestricted: false };
+    }
+    top10Pct += share;
+  }
   return {
     stale: res.stale,
-    top10HoldersPct: Math.round(top10Pct * 10) / 10,
+    top10HoldersPct: top10Pct > 100.05 ? null : Math.round(top10Pct * 10) / 10,
     planRestricted: false,
   };
 }
@@ -315,8 +329,9 @@ export async function getTokenSecurity(mint: string, poolAddress: string | null,
   const mintAuthorityActive = flag(attrs?.mint_authority);
   const freezeAuthorityActive = flag(attrs?.freeze_authority);
   const isHoneypot = flag(attrs?.is_honeypot);
-  const gtScore = poolReserve(attrs?.gt_score);
-  const top10FromInfo = Number(attrs?.holders?.distribution_percentage?.top_10 || 0) || null;
+  const gtScore = nonNegativeNumber(attrs?.gt_score);
+  const share = nonNegativeNumber(attrs?.holders?.distribution_percentage?.top_10);
+  const top10FromInfo = share !== null && share <= 100 ? share : null;
   return {
     stale: res.stale,
     mintAuthorityActive,

@@ -2,7 +2,7 @@
 
 **Know your real exit before liquidity fades.**
 
-[Download signed APK](https://github.com/erayjsx/exyt/releases/download/v1.2.2/app-release.apk) · [Watch on YouTube (40s)](https://youtu.be/_y6QAxoTxCY) · [Project site](https://exyt-api.erayjs.workers.dev/) · [Release notes](https://github.com/erayjsx/exyt/releases/tag/v1.2.2)
+[Download signed APK](https://github.com/erayjsx/exyt/releases/download/v1.2.3/app-release.apk) · [Watch on YouTube (40s)](https://youtu.be/_y6QAxoTxCY) · [Project site](https://exyt-api.erayjs.workers.dev/) · [Release notes](https://github.com/erayjsx/exyt/releases/tag/v1.2.3)
 
 exyt compares the spot value of your Solana tokens with the estimated USDC you could receive by selling them. Choose a sale size, monitor liquidity and review the latest order before signing. No server-side automatic sales.
 
@@ -28,7 +28,7 @@ exyt compares the spot value of your Solana tokens with the estimated USDC you c
 
 ## Why exyt?
 
-Portfolio apps show CoinGecko spot value — e.g. **$7,677** — even when selling 100% of a thin-pool memecoin would actually yield **$6,759 (−12.0% real exit cost)**. Worse, liquidity often drains overnight while your phone is locked.
+In the recorded demo, the SAMO balance was worth **$7,713.22** at spot. A quote for selling the full balance estimated **$6,835.56** in proceeds, a gap of **$877.66 (11.4%)**. A quarter of the balance had a smaller gap of 3.3%. These estimates change with market conditions.
 
 `exyt` solves this in four steps:
 
@@ -41,7 +41,7 @@ Portfolio apps show CoinGecko spot value — e.g. **$7,677** — even when selli
 
 ## How CoinGecko API is Used
 
-All market, liquidity, holder, and contract safety intelligence is powered by the **CoinGecko Onchain (Pro) API**, with attribution to [CoinGecko API](https://www.coingecko.com/en/api).
+[CoinGecko API](https://www.coingecko.com/en/api) supplies spot prices, pool reserves, holder data and token metadata. exyt compares spot value with size-specific swap quotes. The Worker keeps provider keys out of the APK.
 
 | CoinGecko Endpoint | Purpose in `exyt` |
 | --- | --- |
@@ -50,7 +50,7 @@ All market, liquidity, holder, and contract safety intelligence is powered by th
 | `GET /onchain/networks/solana/tokens/{mint}/pools` | Aggregate USD pool liquidity, 1h buy/sell transaction counts, and primary pool reserve tracking |
 | `GET /onchain/networks/solana/tokens/{mint}/top_holders` | Top-10 holder concentration percentage and whale risk checks |
 | `GET /onchain/networks/solana/pools/{pool}/info` | Mint authority, freeze authority, honeypot flag, and GT safety score powering the `Risky` badge |
-| `GET /simple/price?ids=usd-coin&vs_currencies=usd` | Exact USDC/USD reference rate for converting swap quotes into USD exit proceeds |
+| `GET /simple/price?ids=usd-coin&vs_currencies=usd` | USDC/USD reference rate for converting swap quotes into USD exit proceeds |
 
 > **Transparency on historical series:** Both the **24h exit cost chart** and the **6h USD liquidity reserve baseline** are recorded by `exyt`'s own 5-minute Cloudflare Cron watcher in Durable Object SQLite (`PlanStorage`) — they are not fetched from a CoinGecko history endpoint.
 
@@ -59,7 +59,7 @@ All market, liquidity, holder, and contract safety intelligence is powered by th
 ## How Solana Mobile is Used
 
 - **Seeker Connect & MWA 2.0 (`com.solanamobile:seeker-connect`):** Connects directly on `solana:mainnet` to Seeker Seed Vault Wallet (as well as MWA-compatible wallets such as Solflare and Phantom), restores sessions across cold starts (`isRestored` race guard), and signs unsigned swap transactions via `signTransactions` without premature broadcast.
-- **Sign-In With Solana (SIWS):** Private plans, alerts and wallet history require an owner session. Write endpoints (`PUT /plans/:mint`, `DELETE /plans/:mint`, `POST /devices`) require a single-use server nonce verified with `@solana/wallet-standard-util`, issuing a 30-minute authenticated session.
+- **Sign-In With Solana (SIWS):** Private plans, alerts and wallet history require an owner session. Write endpoints (`PUT /plans/:mint`, `DELETE /plans/:mint`, `POST /devices`) require a single-use server nonce verified with `@solana/wallet-standard-util`, issuing a 30-minute authenticated session. When it expires, exyt clears private session data and prompts you to verify again. The server checks active plans every five minutes. Android filters delayed alerts by wallet and clears notifications on disconnect.
 - **Transaction Integrity Guard:** Before submitting any signed transaction to `/execute`, Android verifies (`SwapTransaction.kt`) that the signed transaction's message bytes match the unsigned quote bytes, enforces quote expiry (`expireAt`), excludes RFQ routes (`jupiterz`), and preserves `lastValidBlockHeight`.
 - **Seeker Genesis Token (SGT):** Verified server-side via the official `@solana-mobile/skr-genesis-token` and `@solana/kit` packages (`GET /positions` returns `hasSgt`). Verified Genesis holders or wallets with at least 100 SKR by default unlock unlimited armed exit plans (standard wallets receive 2 free plans).
 - **Lock-screen alerts:** Backend dispatches data-only high-priority FCM HTTP v1 pushes; `ExitPlanMessagingService` renders a public lock-screen notification with a `"Sell X% SYMBOL"` action opening `exyt://sell?...` directly into `SellScreen`.
@@ -104,7 +104,7 @@ flowchart LR
   - `src/services/` — CoinGecko Pro, Jupiter Swap v2, Solana RPC + SGT, SIWS auth, FCM HTTP v1
   - `src/domain/` — Exit ladder math, rule evaluation, 5-minute watcher
   - `src/storage/` — Durable Object SQLite persistence (`PlanStorage`)
-  - `test/` — 25 automated unit & integration tests
+  - `test/` — 35 automated unit and integration tests
 
 ---
 
@@ -140,10 +140,10 @@ See [server/README.md](server/README.md) for full backend & cron testing instruc
 - Optional Firebase push config: place your `google-services.json` at `app/google-services.json` (gitignored; debug builds still compile without it).
 - By default, both debug and release builds connect to `https://exyt-api.erayjs.workers.dev`. You can override the API URL at build time (`-PapiBaseUrl=http://10.0.2.2:3000`) or in debug builds inside **Profile → Backend API**.
 
-Build debug APK:
+Run Android unit tests, lint and build the debug APK from the repository root.
 
 ```bash
-./gradlew :app:assembleDebug
+./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
 ```
 
 Build a release-signed APK (using an external keystore outside the repository):
@@ -172,9 +172,9 @@ apksigner verify --print-certs app/build/outputs/apk/release/app-release.apk
 
 ## Data limits and verification
 
-Missing quotes are excluded from portfolio totals. A quote is an estimate, not guaranteed proceeds. The review shows the expected and minimum USDC amounts from the order being signed. If a quote expires, review a fresh one. Missing authority fields remain unknown.
+Missing quotes are excluded from portfolio totals. A quote estimates proceeds. The final amount can change. The review shows the expected and minimum USDC amounts from the order being signed. If a quote expires, review a fresh one. Missing authority fields remain unknown.
 
-The watcher collects five-minute observations for armed plans and the demo portfolio. Charts need two measurements. A six-hour comparison needs a measured baseline for the same pool. A failed push can be retried on the next two ticks while the plan is unchanged.
+The watcher collects five-minute observations for armed plans and the demo portfolio. Charts need two measurements. A six-hour comparison needs a measured baseline for the same pool. Signed sales are submitted once. If the result is unclear, check wallet activity before trying again. A failed push can be retried on the next two ticks while the plan is unchanged.
 
 On a physical Android 15 phone, the v1.2.0 widget loaded five demo quotes, refreshed and opened exyt. A test sent via the deployed Worker and FCM arrived with the app in the background and opened the simulated sale review.
 
@@ -186,4 +186,4 @@ The [Android identity file](https://exyt-api.erayjs.workers.dev/.well-known/asse
 
 ## Built Since December 1, 2026
 
-All Android Jetpack Compose screens, MWA / SIWS / SGT wallet integration, FCM lock-screen alert pipeline, Cloudflare Workers + Durable Objects SQLite backend, CoinGecko Pro onchain data pipeline, and test suites (25 backend tests and 13 Android unit tests) were built fresh for the December 2026 Superteam Long Tail track.
+All Android Jetpack Compose screens, MWA / SIWS / SGT wallet integration, FCM lock-screen alert pipeline, Cloudflare Workers + Durable Objects SQLite backend, CoinGecko Pro onchain data pipeline, and test suites (35 backend tests and 20 Android unit tests) were built fresh for the December 2026 Superteam Long Tail track.

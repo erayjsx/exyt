@@ -24,7 +24,8 @@ export class PlanStorage extends DurableObject<Env> implements PlanStore {
   listArmedPlans() { return this.store.listArmedPlans(); }
   upsertPlan(input: PlanUpdate) { return this.store.upsertPlan(input); }
   deletePlan(owner: string, mint: string) { return this.store.deletePlan(owner, mint); }
-  registerDevice(owner: string, fcmToken: string) { this.store.registerDevice(owner, fcmToken); }
+  registerDevice(owner: string, fcmToken: string, key?: string) { this.store.registerDevice(owner, fcmToken, key); }
+  revokeDevice(owner: string, key: string) { this.store.revokeDevice(owner, key); }
   getDeviceToken(owner: string) { return this.store.getDeviceToken(owner); }
   recordDemoCost(mint: string, ts: number, cost: number) { this.store.recordDemoCost(mint, ts, cost); }
   claimDeliveries(now: number) { return this.store.claimDeliveries(now); }

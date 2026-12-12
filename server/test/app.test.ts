@@ -87,3 +87,26 @@ test('preview rejects invalid destinations and stops before FCM on quota exhaust
   assert.equal((await post('/topics/all')).status, 400);
   assert.equal((await post('a'.repeat(150))).status, 429);
 });
+
+test('an invalid demo amount is rejected without market requests', async t => {
+  let calls = 0;
+  t.mock.method(globalThis, 'fetch', async () => { calls++; return Response.json({}); });
+  const result = await app.request('/token/' + address + '?demo=1&demoRaw=0');
+  assert.equal(result.status, 400);
+  assert.equal(calls, 0);
+});
+
+test('a signed order is submitted only once when the outcome is uncertain', async () => {
+  for (const outcome of ['timeout', 'upstream error']) {
+    let sends = 0;
+    await assert.rejects(executeJupiterOrder({
+      requestId: 'fixture-order', signedTransaction: 'AAAA',
+      fetchImpl: async () => {
+        sends++;
+        if (outcome === 'timeout') throw new Error('timeout');
+        return Response.json({ error: 'upstream error' }, { status: 503 });
+      },
+    }));
+    assert.equal(sends, 1);
+  }
+});

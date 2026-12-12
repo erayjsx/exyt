@@ -871,9 +871,14 @@ private fun ContractSafetyRow(position: TokenPosition) {
 }
 
 @Composable
-private fun BuySellPressureRow(buys: Int, sells: Int) {
-    val total = (buys + sells).coerceAtLeast(1)
-    val buyFraction = buys.toFloat() / total.toFloat()
+private fun BuySellPressureRow(buys: Int?, sells: Int?) {
+    if (buys == null || sells == null || (buys == 0 && sells == 0)) {
+        RowItem(
+            label = "Trades (last 1h)",
+            value = if (buys == null || sells == null) "Unavailable" else "No trades",
+        )
+        return
+    }
 
     Column(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
@@ -909,18 +914,8 @@ private fun BuySellPressureRow(buys: Int, sells: Int) {
                     .clip(ExitPlanShapes.Pill),
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                Box(
-                    modifier = Modifier
-                        .weight(buyFraction.coerceAtLeast(0.05f))
-                        .fillMaxSize()
-                        .background(ExitPlanColors.Green),
-                )
-                Box(
-                    modifier = Modifier
-                        .weight((1f - buyFraction).coerceAtLeast(0.05f))
-                        .fillMaxSize()
-                        .background(ExitPlanColors.Red),
-                )
+                if (buys > 0) Box(Modifier.weight(buys.toFloat()).fillMaxSize().background(ExitPlanColors.Green))
+                if (sells > 0) Box(Modifier.weight(sells.toFloat()).fillMaxSize().background(ExitPlanColors.Red))
             }
         }
         HorizontalDivider(color = ExitPlanColors.Divider)

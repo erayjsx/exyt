@@ -43,6 +43,6 @@ adminRoutes.post('/admin/test-push', async (c) => {
     detail: typeof body.detail === 'string' && body.detail ? body.detail : `Exit cost reached 12.4% · Tap to sell ${pct}% with Seeker`,
   };
   const deepLink = `exyt://sell?mint=${mint}&pct=${pct}&reason=${encodeURIComponent(alert.title)}`;
-  const pushResult = await sendFcmAlert({ fcmToken, alert, deepLink });
+  const pushResult = await sendFcmAlert({ fcmToken, alert, deepLink, preview: true });
   return c.json({ alert, deepLink, pushResult });
 });

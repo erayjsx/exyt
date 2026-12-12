@@ -70,7 +70,7 @@ async function enrichPosition(
     getTokenSecurity(tok.mint, overview.topPoolAddress),
     overview.stale || !overview.topPoolAddress
       ? null
-      : store.getLiquidityChange(overview.topPoolAddress, overview.reserveUsd),
+      : store.getLiquidityChange(overview.topPoolAddress, overview.primaryReserveUsd),
   ]);
   const coinGeckoValueUsd = Math.round(tok.uiAmount * overview.priceUsd * 100) / 100;
   const slice100 = ladder[ladder.length - 1];
@@ -232,7 +232,7 @@ async function handleDemoPositions(c: Context<ApiEnv>) {
     } catch {
       // Outside Workers runtime (e.g. unit tests)
     }
-    return c.json(demoCache.payload);
+    return c.json({ ...demoCache.payload, stale: true });
   }
 
   const payload = await refreshDemoInBackground(c.env.store);
@@ -240,7 +240,6 @@ async function handleDemoPositions(c: Context<ApiEnv>) {
 }
 
 async function handleTokenDetail(c: Context<ApiEnv, '/token/:mint'>) {
-  const store = c.env.store;
   const mint = c.req.param('mint');
   const owner = c.req.query('owner') || '';
   const isDemo = c.req.query('demo') === '1' && !owner;
@@ -249,14 +248,15 @@ async function handleTokenDetail(c: Context<ApiEnv, '/token/:mint'>) {
     return c.json({ error: 'Invalid token mint address' }, 400);
   }
 
-  const overviewPromise = getTokenOverview(mint);
-  const usdcPromise = getUsdcPrice();
   const demoToken = isDemo ? findDemoToken(mint) : null;
   const demoRaw = c.req.query('demoRaw');
   if (demoRaw !== undefined && (!demoToken || !/^[1-9][0-9]{0,19}$/.test(demoRaw) ||
       BigInt(demoRaw) > BigInt(demoToken.rawBalance))) {
     return c.json({ error: 'Invalid demo balance' }, 400);
   }
+  const store = c.env.store;
+  const overviewPromise = getTokenOverview(mint);
+  const usdcPromise = getUsdcPrice();
   const originalBalance = demoRaw === undefined || demoRaw === demoToken?.rawBalance;
   const tokenBalancePromise: Promise<Omit<WalletToken, 'mint'> | null> = isValidSolanaAddress(owner)
     ? getWalletTokens(owner).then((tokens) => tokens.find((t) => t.mint === mint) || null)
@@ -313,7 +313,7 @@ async function handleTokenDetail(c: Context<ApiEnv, '/token/:mint'>) {
     liquidityChange6hPct,
     buys1h: pools.buys1h,
     sells1h: pools.sells1h,
-    top10HoldersPct: holders.top10HoldersPct ?? security.top10FromInfo,
+    top10HoldersPct: (holders.stale ? null : holders.top10HoldersPct) ?? security.top10FromInfo,
     security: {
       mintAuthorityActive: security.mintAuthorityActive,
       freezeAuthorityActive: security.freezeAuthorityActive,

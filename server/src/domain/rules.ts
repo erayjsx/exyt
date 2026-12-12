@@ -7,8 +7,8 @@ export interface RuleMetrics {
   priceUsd?: number | null;
   exitCost100Pct?: number | null;
   liquidityChange6hPct?: number | null;
-  buys1h?: number;
-  sells1h?: number;
+  buys1h?: number | null;
+  sells1h?: number | null;
   top10HoldersPct?: number | null;
 }
 
@@ -85,7 +85,12 @@ export function evaluateRules({
       symbol,
       mint: plan.mint,
       title: `${symbol} liquidity fell ${dropAbs}% in 6h`,
-      detail: `Exit cost is ${typeof metrics.exitCost100Pct === 'number' ? `${metrics.exitCost100Pct.toFixed(1)}%` : 'elevated'} · ${metrics.sells1h ?? 0} sells vs ${metrics.buys1h ?? 0} buys in 1h`,
+      detail: [
+        metrics.exitCost100Pct != null && Number.isFinite(metrics.exitCost100Pct)
+          ? `Exit cost is ${metrics.exitCost100Pct.toFixed(1)}%` : 'Exit quote unavailable',
+        metrics.sells1h != null && metrics.buys1h != null
+          ? `${metrics.sells1h} sells vs ${metrics.buys1h} buys in 1h` : null,
+      ].filter(Boolean).join(' · '),
       suggestedSellPct: plan.defaultSellPct || 25,
       ts: nowMs,
     });

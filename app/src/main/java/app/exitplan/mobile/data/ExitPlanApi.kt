@@ -14,6 +14,9 @@ import app.exitplan.mobile.ui.model.TriggerMode
 import com.solanamobile.seekerconnect.SeekerSignInPayload
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import app.exitplan.mobile.push.WalletPushBinding
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -24,7 +27,6 @@ import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
-import kotlin.math.abs
 
 const val EXYT_IDENTITY_URI = "https://exyt-api.erayjs.workers.dev"
 
@@ -44,12 +46,7 @@ data class JupiterExecuteResponse(
     val signature: String?,
     val error: String?,
     val outputUsdc: Double?,
-) {
-    val isSuccess: Boolean
-        get() = state.equals("confirmed", ignoreCase = true) ||
-            state.equals("accepted", ignoreCase = true) ||
-            state.equals("Success", ignoreCase = true)
-}
+)
 
 data class PositionsResponse(
     val owner: String,
@@ -99,6 +96,26 @@ class ExitPlanApi(
     private class HttpStatusException(val status: Int, message: String) : IllegalStateException(message)
 
     private val sessionLock = Mutex()
+    private val expiry = MutableStateFlow<Long?>(null)
+    internal val sessionExpiry = expiry.asStateFlow()
+    internal var binding: WalletPushBinding? = null
+    private var walletGeneration = 0L
+
+    internal fun sessionActive(owner: String) = readToken(owner, baseUrl) != null
+
+    internal suspend fun flushRevocations() {
+        val url = baseUrl
+        try {
+            binding?.flush(url) { owner, key ->
+                requestJson("POST", "$url/devices/revoke", JSONObject().put("owner", owner).put("deviceKey", key),
+                    followRedirects = false, readTimeoutMs = 5000)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Persist until the next resume. Local wallet filtering applies immediately.
+        }
+    }
 
     @Volatile
     private var walletSession: WalletSession? = null
@@ -116,7 +133,9 @@ class ExitPlanApi(
     }
 
     fun clearWalletSession() {
+        walletGeneration++
         walletSession = null
+        expiry.value = null
     }
 
     suspend fun pingHealth(overrideUrl: String? = null): Result<HealthStatus> = runCatching {
@@ -164,7 +183,7 @@ class ExitPlanApi(
         val arr = json.optJSONArray("positions") ?: JSONArray()
         val positions = mutableListOf<TokenPosition>()
         val plans = mutableMapOf<String, ExitPlanConfig>()
-        var anyStale = false
+        var anyStale = json.optBoolean("stale", false)
 
         for (i in 0 until arr.length()) {
             val item = arr.getJSONObject(i)
@@ -195,7 +214,7 @@ class ExitPlanApi(
                     symbol = symbol,
                     name = name,
                     mark = symbol.take(3),
-                    markColor = badgePalette[abs(mint.hashCode()) % badgePalette.size],
+                    markColor = badgePalette[Math.floorMod(mint.hashCode(), badgePalette.size)],
                     imageUrl = imageUrl,
                     decimals = decimals,
                     rawBalance = rawBalance,
@@ -206,8 +225,8 @@ class ExitPlanApi(
                     exitCost100Pct = cost100,
                     poolLiquidityUsd = item.optDouble("poolLiquidityUsd", 0.0),
                     liquidityChange6hPct = item.optDouble("liquidityChange6hPct", Double.NaN),
-                    buys1h = item.optInt("buys1h", 0),
-                    sells1h = item.optInt("sells1h", 0),
+                    buys1h = item.optInt("buys1h", -1).takeIf { it >= 0 },
+                    sells1h = item.optInt("sells1h", -1).takeIf { it >= 0 },
                     top10HoldersPct = item.optDouble("top10HoldersPct", Double.NaN),
                     security = security,
                     ladder = parsedLadder,
@@ -276,19 +295,19 @@ class ExitPlanApi(
             symbol = symbol,
             name = name,
             mark = existing?.mark ?: symbol.take(3),
-            markColor = existing?.markColor ?: badgePalette[abs(mint.hashCode()) % badgePalette.size],
+            markColor = existing?.markColor ?: badgePalette[Math.floorMod(mint.hashCode(), badgePalette.size)],
             imageUrl = imageUrl,
             decimals = decimals,
             rawBalance = rawBalance,
             balanceTokens = balanceTokens,
             coinGeckoPriceUsd = priceUsd,
-            coinGeckoValueUsd = if (cgValue > 0) cgValue else existing?.coinGeckoValueUsd ?: 0.0,
+            coinGeckoValueUsd = cgValue.takeIf { it.isFinite() && it > 0 } ?: 0.0,
             exitProceedsUsd = proceeds100,
             exitCost100Pct = cost100,
             poolLiquidityUsd = json.optDouble("poolLiquidityUsd", existing?.poolLiquidityUsd ?: 0.0),
             liquidityChange6hPct = json.optDouble("liquidityChange6hPct", Double.NaN),
-            buys1h = json.optInt("buys1h", existing?.buys1h ?: 0),
-            sells1h = json.optInt("sells1h", existing?.sells1h ?: 0),
+            buys1h = json.optInt("buys1h", -1).takeIf { it >= 0 },
+            sells1h = json.optInt("sells1h", -1).takeIf { it >= 0 },
             top10HoldersPct = json.optDouble("top10HoldersPct", Double.NaN),
             security = security,
             ladder = parsedLadder,
@@ -388,7 +407,7 @@ class ExitPlanApi(
             if (lastValidBlockHeight != null) put("lastValidBlockHeight", lastValidBlockHeight)
         }
         val json = requestJson("POST", "$baseUrl/execute", body)
-        val state = json.optString("state", json.optString("status", "unknown"))
+        val state = json.nonBlankString("state") ?: json.nonBlankString("status") ?: "unknown"
         val signature = json.nonBlankString("signature")
         val error = json.nonBlankString("error")
         JupiterExecuteResponse(
@@ -431,7 +450,10 @@ class ExitPlanApi(
             put("triggerMode", plan.triggerMode.name)
             put("entryPriceUsd", entryPriceUsd)
             put("takeProfitSteps", stepsArray)
-            if (fcmToken != null) put("fcmToken", fcmToken)
+            if (fcmToken != null) {
+                put("fcmToken", fcmToken)
+                put("deviceKey", binding?.key(owner, baseUrl))
+            }
         }
         val encodedMint = URLEncoder.encode(plan.mint, "UTF-8")
         walletRequest(owner, signIn, "PUT", "/plans/$encodedMint", body)
@@ -472,7 +494,7 @@ class ExitPlanApi(
     }
 
     private fun deviceRegistration(owner: String, fcmToken: String) =
-        JSONObject().put("owner", owner).put("fcmToken", fcmToken)
+        JSONObject().put("owner", owner).put("fcmToken", fcmToken).put("deviceKey", binding?.key(owner, baseUrl))
 
     private suspend fun walletRequest(
         owner: String,
@@ -502,6 +524,7 @@ class ExitPlanApi(
                 it.url == url && it.owner == owner && it.expiresAt > System.currentTimeMillis() + 30_000
             }?.let { return@withLock it }
 
+            val generation = walletGeneration
             val challenge = requestJson(
                 "POST", "$url/auth/challenge", JSONObject().put("owner", owner), followRedirects = false,
             )
@@ -540,7 +563,11 @@ class ExitPlanApi(
             }
             check(baseUrl == url) { "Backend address changed. Try again." }
             WalletSession(url, owner, response.getString("token"), response.getLong("expiresAt"))
-                .also { walletSession = it }
+                .also {
+                    check(generation == walletGeneration) { "Wallet changed during sign-in." }
+                    walletSession = it
+                    expiry.value = it.expiresAt
+                }
     }
 
     private fun parsePlan(mint: String, obj: JSONObject): ExitPlanConfig {

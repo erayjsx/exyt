@@ -57,3 +57,17 @@ test('no route is not a zero-cost sale and USD is distinct from USDC', async () 
   assert.equal(quote.proceedsUsdc, 90);
   assert.equal(quote.proceedsUsd, 88.2);
 });
+
+test('nonfinite USDC rates cannot produce an available quote', async () => {
+  for (const rate of [NaN, Infinity]) {
+    let calls = 0;
+    const [quote] = await buildExitLadder({
+      inputMint: 'm', rawBalance: '100', decimals: 0, coinGeckoPriceUsd: 1,
+      usdcPriceUsd: rate, slices: [100],
+      getOrderFn: async () => { calls++; return { outAmount: '1000000' }; },
+    });
+    assert.equal(calls, 0);
+    assert.equal(quote.quoteAvailable, false);
+    assert.equal(quote.exitCostPct, null);
+  }
+});

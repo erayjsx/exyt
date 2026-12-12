@@ -85,3 +85,21 @@ test('Seeker Genesis Token or $SKR balance unlocks unlimited armed plans', (t) =
   assert.equal(saved.mint, 'mint-3');
   assert.equal(saved.armed, true);
 });
+
+test('switching wallets isolates alerts and stale revocations cannot remove a new registration', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'exyt-devices-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const store = new PlansStore(new FilePlanStorage(dir));
+  const plan = store.upsertPlan({
+    owner: 'a', mint: 'm', deviceKey: 'a'.repeat(64), plan: normalizePlanInput({ fcmToken: 'phone' }),
+  });
+  store.recordObservation('a', 'm', plan.updatedAt, { exitCost100Pct: 20 }, Date.now());
+  store.registerDevice('b', 'phone', 'b'.repeat(64));
+  assert.equal(store.getDeviceToken('a'), null);
+  assert.deepEqual(store.claimDeliveries(Date.now()), []);
+  store.revokeDevice('b', 'a'.repeat(64));
+  assert.equal(store.getDeviceToken('b'), 'phone');
+  store.revokeDevice('b', 'b'.repeat(64));
+  assert.equal(store.getDeviceToken('b'), null);
+  assert.ok(store.getPlan('a', 'm')?.armed);
+});

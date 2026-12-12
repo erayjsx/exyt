@@ -71,6 +71,14 @@ test('SIWS proves wallet ownership once and protects plan and device writes', as
   assert.equal((await request('/devices', 'POST', { owner: otherWallet.owner, fcmToken: 'test' }, token)).status, 403);
   assert.equal((await request('/devices', 'POST', { owner: wallet.owner, fcmToken: 'test' }, token)).status, 200);
   assert.equal(store.getDeviceToken(wallet.owner), 'test');
+  const deviceKey = 'a'.repeat(64);
+  const registration = { owner: wallet.owner, fcmToken: 'device-2', deviceKey };
+  assert.equal((await request('/devices', 'POST', registration, token)).status, 200);
+  assert.equal((await request('/devices/revoke', 'POST', { owner: wallet.owner })).status, 400);
+  await request('/devices/revoke', 'POST', { owner: wallet.owner, deviceKey: 'b'.repeat(64) });
+  assert.equal(store.getDeviceToken(wallet.owner), 'device-2');
+  assert.equal((await request('/devices/revoke', 'POST', { owner: wallet.owner, deviceKey })).status, 200);
+  assert.equal(store.getDeviceToken(wallet.owner), null);
 
   assert.equal((await request(`/alerts?owner=${wallet.owner}`, 'GET')).status, 401);
   assert.equal((await request(`/alerts?owner=${otherWallet.owner}`, 'GET', undefined, token)).status, 403);
@@ -96,4 +104,55 @@ test('SIWS proves wallet ownership once and protects plan and device writes', as
   assert.ok(expiredChallenge);
   const expired = makeProof(wallet, expiredChallenge);
   assert.equal(await verifyWalletChallenge(store, expired, now), null);
+});
+
+test('signed plan, watcher, alert inbox, cooldown and device revocation work together', async t => {
+  const { runWatcherTick } = await import('../src/domain/watcher.ts');
+  const { createHash } = await import('node:crypto');
+  const dir = mkdtempSync(join(tmpdir(), 'exyt-alert-flow-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const store = new PlansStore(new FilePlanStorage(dir));
+  const wallet = testWallet();
+  const { owner } = wallet;
+  const mint = '7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU';
+  const deviceKey = 'd'.repeat(64);
+  config.authSecret = 'fixture-auth-secret-for-wallet-verification';
+  config.sgtAllowlist.add(owner);
+  t.after(() => { config.sgtAllowlist.delete(owner); });
+  t.mock.method(globalThis, 'fetch', async (input: string, init?: RequestInit) => {
+    const url = new URL(input);
+    if (url.href === new URL(config.solanaRpcUrl).href) {
+      const { params } = JSON.parse(init?.body as string);
+      const value = params[1].programId?.startsWith('Tokenkeg') ? [
+        { account: { data: { parsed: { info: { mint, tokenAmount: { decimals: 6, amount: '100000000' } } } } } },
+      ] : [];
+      return Response.json({ result: { value } });
+    }
+    if (url.href.startsWith(config.jupiterBaseUrl)) return Response.json({ outAmount: '88000000' });
+    if (url.pathname.endsWith('/simple/price')) return Response.json({ 'usd-coin': { usd: 1 } });
+    if (url.pathname.endsWith('/tokens/' + mint)) return Response.json({ data: { attributes: { symbol: 'SAMO', price_usd: '1' } } });
+    return Response.json({ data: [] });
+  });
+  const challenge = createWalletChallenge(owner)!;
+  const session = await verifyWalletChallenge(store, makeProof(wallet, challenge));
+  assert.ok(session);
+  const headers = { Authorization: 'Bearer ' + session.token, 'Content-Type': 'application/json' };
+  const result = await app.request('/plans/' + mint, {
+    method: 'PUT', headers,
+    body: JSON.stringify({ owner, maxExitCostPct: 10, fcmToken: 'fixture-phone', deviceKey }),
+  }, { store });
+  assert.equal(result.status, 200);
+  const nowMs = Date.now();
+  const messages: import('../src/services/fcm.ts').PushMessage[] = [];
+  const sendPushFn = async (m: import('../src/services/fcm.ts').PushMessage) => { messages.push(m); };
+  assert.equal((await runWatcherTick(store, { nowMs, sendPushFn })).triggered, 1);
+  assert.equal(messages.length, 1);
+  assert.equal(messages[0].walletTag, createHash('sha256').update(owner).digest('hex'));
+  assert.ok(messages[0].deepLink.startsWith('exyt://sell?mint=' + mint + '&pct=25'));
+  const inbox = await app.request('/alerts?owner=' + owner, { headers }, { store });
+  assert.equal((await inbox.json<{ alerts: unknown[] }>()).alerts.length, 1);
+  assert.equal((await runWatcherTick(store, { nowMs: nowMs + 300000, sendPushFn })).triggered, 0);
+  await app.request('/devices/revoke', { method: 'POST', body: JSON.stringify({ owner, deviceKey }) }, { store });
+  assert.equal((await runWatcherTick(store, { nowMs: nowMs + 3600001, sendPushFn })).triggered, 1);
+  assert.equal(messages.length, 1);
 });

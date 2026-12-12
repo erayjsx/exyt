@@ -29,6 +29,8 @@ class ExitPlanMessagingService : FirebaseMessagingService() {
 
     override fun onMessageReceived(message: RemoteMessage) {
         val data = message.data
+        val preview = data["preview"] == "true"
+        if (!acceptsPush(preview, data["walletTag"], WalletPushBinding(this).activeTag)) return
         val mint = data["mint"]?.takeIf(addressPattern::matches) ?: return
         val pct = data["pct"]?.toIntOrNull()?.takeIf { it in 1..100 } ?: return
         val title = data["title"]?.takeIf { it.isNotBlank() } ?: return
@@ -40,7 +42,7 @@ class ExitPlanMessagingService : FirebaseMessagingService() {
             title = title,
             detail = data["detail"].orEmpty(),
             openSell = data["openSell"] != "false",
-            demo = data["preview"] == "true",
+            demo = preview,
         )
     }
 

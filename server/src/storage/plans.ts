@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { config } from '../config.ts';
 import { evaluateRules, type RuleAlert, type RuleMetrics } from '../domain/rules.ts';
 import type { normalizePlanInput } from '../lib/request-validation.ts';
@@ -18,11 +19,14 @@ export interface PlanUpdate {
   hasSgt?: boolean;
   hasUnlimitedPlans?: boolean;
   plan: PlanInput;
+  deviceKey?: string;
 }
 
 export interface StorageBuckets {
   plans: StoredPlan;
   devices: string;
+  deviceOwners: string;
+  deviceKeys: string;
   history: { ts: number; costPct: number }[];
   liquidity: { ts: number; reserveUsd: number }[];
   alerts: (RuleAlert & { id: string })[];
@@ -45,6 +49,10 @@ export type PlanStore = {
   [K in keyof PlansStore]: (...args: Parameters<PlansStore[K]>) =>
     ReturnType<PlansStore[K]> | Promise<ReturnType<PlansStore[K]>>;
 };
+
+function digest(value: string) {
+  return createHash('sha256').update(value).digest('hex');
+}
 
 function validReserve(reserveUsd: number | null): reserveUsd is number {
   return typeof reserveUsd === 'number' && Number.isFinite(reserveUsd) && reserveUsd >= 0;
@@ -69,7 +77,7 @@ export class PlansStore {
     return this.storage.list('plans').filter((plan) => plan.armed);
   }
 
-  upsertPlan({ owner, mint, hasSgt = false, hasUnlimitedPlans = false, plan }: PlanUpdate) {
+  upsertPlan({ owner, mint, hasSgt = false, hasUnlimitedPlans = false, plan, deviceKey }: PlanUpdate) {
     return this.storage.transaction(() => {
       const key = `${owner}:${mint}`;
       const previous = this.getPlan(owner, mint);
@@ -96,7 +104,7 @@ export class PlansStore {
         updatedAt: Date.now(),
       };
       this.storage.put('plans', key, record);
-      if (fcmToken) this.storage.put('devices', owner, fcmToken);
+      if (fcmToken) this.bindDevice(owner, fcmToken, deviceKey);
       return record;
     });
   }
@@ -105,12 +113,46 @@ export class PlansStore {
     return this.storage.transaction(() => this.storage.delete('plans', `${owner}:${mint}`));
   }
 
-  registerDevice(owner: string, fcmToken: string) {
-    this.storage.transaction(() => this.storage.put('devices', owner, fcmToken));
+  private removeDevice(owner: string) {
+    const token = this.storage.get('devices', owner);
+    if (token) {
+      const id = digest(token);
+      if (this.storage.get('deviceOwners', id) === owner) this.storage.delete('deviceOwners', id);
+    }
+    this.storage.delete('devices', owner);
+    this.storage.delete('deviceKeys', owner);
+    for (const item of this.storage.list('pending', owner + ':')) {
+      this.storage.delete('pending', owner + ':' + item.alert.id);
+    }
+  }
+
+  private bindDevice(owner: string, token: string, key?: string) {
+    const id = digest(token);
+    const previous = this.storage.get('deviceOwners', id);
+    if (previous && previous !== owner) this.removeDevice(previous);
+    const current = this.storage.get('devices', owner);
+    if (current && current !== token) this.removeDevice(owner);
+    this.storage.put('devices', owner, token);
+    this.storage.put('deviceOwners', id, owner);
+    if (key) this.storage.put('deviceKeys', owner, digest(key));
+  }
+
+  registerDevice(owner: string, fcmToken: string, key?: string) {
+    this.storage.transaction(() => this.bindDevice(owner, fcmToken, key));
+  }
+
+  // A per-registration secret can only revoke its own binding after SIWS has expired.
+  revokeDevice(owner: string, key: string) {
+    this.storage.transaction(() => {
+      if (this.storage.get('deviceKeys', owner) === digest(key)) this.removeDevice(owner);
+    });
   }
 
   getDeviceToken(owner: string) {
-    return this.storage.get('devices', owner) ?? null;
+    const token = this.storage.get('devices', owner);
+    if (!token) return null;
+    const bound = this.storage.get('deviceOwners', digest(token));
+    return bound && bound !== owner ? null : token;
   }
 
   recordDemoCost(mint: string, ts: number, costPct: number) {
@@ -139,7 +181,7 @@ export class PlansStore {
         return [];
       }
       this.storage.put('pending', key, { ...item, attempts: attempts + 1, nextAt: now + FIVE_MINUTES_MS });
-      return [{ key, alert, fcmToken, openSell: plan.triggerMode === 'AlertAndSell' }];
+      return [{ key, alert, fcmToken, walletTag: digest(owner), openSell: plan.triggerMode === 'AlertAndSell' }];
     }));
   }
 

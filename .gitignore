@@ -26,3 +26,5 @@ app/google-services.json
 firepit-log.txt
 signing.properties
 keystore.properties
+
+/.kotlin/

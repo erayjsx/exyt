@@ -90,10 +90,10 @@ export async function runWatcherTick(store: PlanStore, { sendPushFn, nowMs = Dat
 }
 
 async function deliverPending(store: PlanStore, now: number, send: NonNullable<WatcherOptions['sendPushFn']>) {
-  for (const { key, fcmToken, alert, openSell } of await store.claimDeliveries(now)) {
+  for (const { key, fcmToken, walletTag, alert, openSell } of await store.claimDeliveries(now)) {
     try {
       const result = await send({
-        fcmToken, alert, openSell,
+        fcmToken, walletTag, alert, openSell,
         deepLink: openSell
           ? `exyt://sell?mint=${alert.mint}&pct=${alert.suggestedSellPct}&reason=${encodeURIComponent(alert.title)}`
           : 'exyt://alerts',
@@ -114,8 +114,8 @@ export async function recordDemoTick(store: PlanStore, now: number) {
   for (const token of DEMO_TOKENS) {
     const market = prices.get(token.mint);
     if (!market || market.stale || market.priceUsd <= 0) continue;
-    if (market.topPoolAddress && market.reserveUsd > 0) {
-      await store.recordLiquidity(market.topPoolAddress, market.reserveUsd, now);
+    if (market.topPoolAddress && market.primaryReserveUsd !== null) {
+      await store.recordLiquidity(market.topPoolAddress, market.primaryReserveUsd, now);
     }
     const [quote] = await buildExitLadder({
       inputMint: token.mint, rawBalance: token.rawBalance, decimals: token.decimals,

@@ -2,6 +2,7 @@ package app.exitplan.mobile.ui.sell
 
 import app.exitplan.mobile.data.ExitPlanApi
 import app.exitplan.mobile.data.JupiterOrderResponse
+import app.exitplan.mobile.data.JupiterExecuteResponse
 import app.exitplan.mobile.data.signedMessageMatches
 
 internal suspend fun executeReviewedSale(
@@ -38,14 +39,16 @@ internal suspend fun executeReviewedSale(
         return
     }
 
-    if (execution.isSuccess) {
-        onStep(SellExecutionState.Confirmed(execution.signature, execution.state, execution.outputUsdc))
+    onStep(execution.saleResult())
+}
+
+internal fun JupiterExecuteResponse.saleResult(): SellExecutionState = when (state.lowercase()) {
+    "failed", "rejected" -> SellExecutionState.Failed("Sale failed", error ?: "Swap returned state: $state")
+    "accepted" -> SellExecutionState.Confirmed(signature, state, outputUsdc)
+    "confirmed", "success" -> if (signature.isNullOrBlank()) {
+        SellExecutionState.SubmissionUnknown
     } else {
-        onStep(
-            SellExecutionState.Failed(
-                "Sale failed",
-                execution.error ?: "Swap returned state: ${execution.state}",
-            ),
-        )
+        SellExecutionState.Confirmed(signature, state, outputUsdc)
     }
+    else -> SellExecutionState.SubmissionUnknown
 }

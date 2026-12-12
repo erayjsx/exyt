@@ -100,8 +100,8 @@ fun SellScreen(
 
     val slice: ExitLadderSlice = position.ladder.firstOrNull { it.pct == selectedPct }
         ?: position.ladder.last()
-    val sellTokens = position.balanceTokens * (slice.pct / 100.0)
-    val refValueUsd = position.coinGeckoValueUsd * (slice.pct / 100.0)
+    val sellTokens = position.rawAmountForPct(slice.pct).toBigDecimal().movePointLeft(position.decimals).toDouble()
+    val refValueUsd = sellTokens * position.coinGeckoPriceUsd
     val impactUsd = (refValueUsd - slice.proceedsUsd).coerceAtLeast(0.0)
     val costColor = if (slice.quoteAvailable) exitCostColor(slice.exitCostPct) else ExitPlanColors.TextMuted
 

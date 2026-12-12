@@ -29,3 +29,19 @@ test('mapWithConcurrency bounds parallel workers and preserves order', async () 
   assert.deepEqual(out, [10, 20, 30, 40, 50, 60]);
   assert.ok(maxActive <= 2, `expected <= 2 concurrent workers, got ${maxActive}`);
 });
+
+test('a burst of 100 provider requests stays within the six-connection budget', async () => {
+  const { withFetchContext } = await import('../src/lib/http.ts');
+  let active = 0;
+  let peak = 0;
+  const fetchImpl = async () => {
+    peak = Math.max(++active, peak);
+    await new Promise(resolve => setTimeout(resolve, 2));
+    active--;
+    return Response.json({ ok: true });
+  };
+  const responses = await withFetchContext(() => Promise.all(Array.from({ length: 100 }, (_, i) =>
+    resilientFetch('https://provider.test/' + i, {}, { fetchImpl }))));
+  assert.equal(peak, 6);
+  assert.equal(responses.filter(r => r.ok).length, 100);
+});

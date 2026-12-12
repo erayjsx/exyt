@@ -47,7 +47,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         ExitPlanNotifications.ensureChannel(this)
-        pendingDeepLink = parseDeepLink(intent)
+        if (savedInstanceState == null) pendingDeepLink = parseDeepLink(intent)
 
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
@@ -108,7 +108,7 @@ class MainActivity : ComponentActivity() {
         }
         val uri: Uri? = intent?.data
         if (uri != null && (uri.scheme == "exyt" || uri.scheme == "exitplan")) {
-            if (uri.host == "alerts") return PendingDeepLink.Alerts
+            if (uri.host == "alerts") return PendingDeepLink.Alerts(intent.getBooleanExtra("demoPreview", false))
             if (uri.host == "sell") {
                 val mint = uri.getQueryParameter("mint")
                 val pct = uri.getQueryParameter("pct")?.toIntOrNull() ?: 25

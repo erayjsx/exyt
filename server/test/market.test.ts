@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { getTokenPools } from '../src/services/coingecko.ts';
+import { getTokenOverview, getTokenPools, getTopHolders } from '../src/services/coingecko.ts';
 import { isValidSolanaAddress } from '../src/services/solana.ts';
 
 test('pool snapshots report real USD reserves independently of price changes', async () => {
@@ -22,4 +22,38 @@ test('Solana address validation checks the decoded key length', () => {
   assert.equal(isValidSolanaAddress('11111111111111111111111111111111'), true);
   assert.equal(isValidSolanaAddress('111111111111111111111111111111111'), false);
   assert.equal(isValidSolanaAddress(' 11111111111111111111111111111111'), false);
+});
+
+test('primary pool follows relationship order and never borrows aggregate reserves for history', async () => {
+  const overview = await getTokenOverview('ordered', async () => Response.json({
+    data: {
+      attributes: { total_reserve_in_usd: '5400' },
+      relationships: { top_pools: { data: [{ id: 'primary' }, { id: 'other' }] } },
+    },
+    included: [
+      { id: 'other', attributes: { address: 'second', reserve_in_usd: '400' } },
+      { id: 'primary', attributes: { address: 'first' } },
+    ],
+  }));
+  assert.equal(overview.topPoolAddress, 'first');
+  assert.equal(overview.reserveUsd, 5400);
+  assert.equal(overview.primaryReserveUsd, null);
+});
+
+test('missing trade counts are distinct from zero trades', async () => {
+  const pools = await getTokenPools('trade-counts', async () => Response.json({
+    data: [{ attributes: { transactions: { h1: { buys: '0', sells: null } } } }],
+  }));
+  assert.equal(pools.buys1h, 0);
+  assert.equal(pools.sells1h, null);
+});
+
+test('holder totals reject missing or invalid shares and keep a reported zero', async () => {
+  for (const [id, value, expected] of [
+    ['missing', null, null], ['negative', -1, null], ['large', 101, null], ['zero', '0', 0],
+  ] as const) {
+    const data = [{ percentage: 0 }, { percentage: value }];
+    const result = await getTopHolders(id, async () => Response.json({ data }));
+    assert.equal(result.top10HoldersPct, expected);
+  }
 });

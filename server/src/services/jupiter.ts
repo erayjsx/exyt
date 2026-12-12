@@ -125,7 +125,8 @@ export async function executeJupiterOrder({
       headers: jupiterHeaders(true),
       body: JSON.stringify({ requestId, signedTransaction, lastValidBlockHeight }),
     },
-    { timeoutMs: 15_000, retries: 1, fetchImpl },
+    // The provider may already have accepted the signed submission on timeout.
+    { timeoutMs: 15_000, retries: 0, fetchImpl },
   );
   const text = await res.text();
   let json: JupiterResponse;

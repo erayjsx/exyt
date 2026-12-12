@@ -20,9 +20,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.collectLatest
+import app.exitplan.mobile.push.WalletPushBinding
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import java.math.BigInteger
 import java.net.ConnectException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
@@ -65,12 +66,39 @@ class PortfolioViewModel(
     private var backendInitialized = false
     private var appContext: Context? = null
     private var refreshJob: Job? = null
+    private var detailJob: Job? = null
     private val detailFetchedAtMs = mutableMapOf<String, Long>()
+
+    init {
+        viewModelScope.launch {
+            api.sessionExpiry.collectLatest { deadline ->
+                if (deadline != null) {
+                    delay((deadline - System.currentTimeMillis()).coerceAtLeast(0))
+                    checkSession()
+                }
+            }
+        }
+    }
+
+    fun checkSession() {
+        val deadline = api.sessionExpiry.value ?: return
+        if (System.currentTimeMillis() < deadline) return
+        api.clearWalletSession()
+        if (_uiState.value.isDemoMode) return
+        refreshJob?.cancel()
+        clearDetailRequests()
+        _uiState.update { it.lockPrivateData() }
+    }
+
+    fun syncDevice() {
+        viewModelScope.launch { api.flushRevocations() }
+    }
 
     fun initBackendConfig(context: Context) {
         appContext = context.applicationContext
         if (backendInitialized) return
         backendInitialized = true
+        api.binding = WalletPushBinding(context.applicationContext)
         val savedUrl = BackendConfig.getBaseUrl(context)
         api.updateBaseUrl(savedUrl)
         _uiState.update { it.copy(backendUrl = savedUrl) }
@@ -82,6 +110,8 @@ class PortfolioViewModel(
         result.onSuccess {
             val saved = BackendConfig.setBaseUrl(context, normalized)
             api.updateBaseUrl(saved)
+            api.binding?.select(lastLoadedOwner, saved)
+            clearDetailRequests()
             refreshJob?.cancel()
             _uiState.update {
                 it.copy(
@@ -102,6 +132,8 @@ class PortfolioViewModel(
     fun resetBackendUrl(context: Context) {
         val defaultUrl = BackendConfig.resetBaseUrl(context)
         api.updateBaseUrl(defaultUrl)
+        api.binding?.select(lastLoadedOwner, defaultUrl)
+        clearDetailRequests()
         refreshJob?.cancel()
         _uiState.update {
             it.copy(backendUrl = defaultUrl, backendOnline = null, isRefreshing = false, positionsOwner = null)
@@ -110,10 +142,12 @@ class PortfolioViewModel(
     }
 
     fun onWalletChanged(owner: String?) {
+        api.binding?.select(owner, api.baseUrl)
+        syncDevice()
         if (owner == lastLoadedOwner) return
         api.clearWalletSession()
         lastLoadedOwner = owner
-        detailFetchedAtMs.clear()
+        clearDetailRequests()
         refreshJob?.cancel()
         val cached = if (owner != null) {
             appContext?.let { ctx ->
@@ -183,6 +217,10 @@ class PortfolioViewModel(
                 ensureActive()
 
                 posResult.onSuccess { resp ->
+                    if (resp.verified && !api.sessionActive(owner)) {
+                        _uiState.update { it.lockPrivateData() }
+                        return@onSuccess
+                    }
                     resp.rawJson?.let { raw ->
                         appContext?.let { ctx -> PortfolioCache.save(ctx, api.baseUrl, owner, raw) }
                     }
@@ -214,6 +252,7 @@ class PortfolioViewModel(
                         state.copy(
                             isInitialLoading = false,
                             backendOnline = false,
+                            isStale = state.lastUpdatedMs != null,
                             statusNotice = friendlyError(err, isDemo = false),
                         )
                     }
@@ -266,7 +305,8 @@ class PortfolioViewModel(
                         _uiState.update { state ->
                             if (!state.isDemoMode) return@update state
                             state.copy(
-                                isSampleData = true,
+                                isSampleData = state.lastUpdatedMs == null,
+                                isStale = state.lastUpdatedMs != null,
                                 isInitialLoading = false,
                                 backendOnline = false,
                                 statusNotice = friendlyError(err, isDemo = true),
@@ -279,6 +319,12 @@ class PortfolioViewModel(
         }
     }
 
+    private fun clearDetailRequests() {
+        detailJob?.cancel()
+        detailFetchedAtMs.clear()
+        _uiState.update { it.copy(isLoadingDetail = false) }
+    }
+
     fun loadTokenDetail(mint: String, owner: String?, force: Boolean = false) {
         val stateNow = _uiState.value
         val isDemo = stateNow.isDemoMode
@@ -289,49 +335,32 @@ class PortfolioViewModel(
         if (!force && existing != null && existing.ladder.size >= 4 && System.currentTimeMillis() - lastFetched < 15_000L) {
             return
         }
-        viewModelScope.launch {
+        detailJob?.cancel()
+        detailJob = viewModelScope.launch {
             _uiState.update { it.copy(isLoadingDetail = true) }
             try {
-                api.fetchTokenDetail(
+                val result = api.fetchTokenDetail(
                     mint = mint,
                     owner = if (isDemo) null else owner,
                     existing = existing,
                     isDemo = isDemo,
                 )
-                    .onSuccess { detail ->
+                ensureActive()
+                result.onSuccess { detail ->
+                    val state = _uiState.value
+                    if (state.isDemoMode != isDemo || state.backendUrl != stateNow.backendUrl ||
+                        (!isDemo && (state.positionsOwner != owner || lastLoadedOwner != owner))
+                    ) return@onSuccess
+                    val updated = state.withTokenDetail(existing, detail)
+                    if (updated !== state) {
                         detailFetchedAtMs[detailKey] = System.currentTimeMillis()
-                        _uiState.update { state ->
-                            if (state.isDemoMode != isDemo || state.backendUrl != stateNow.backendUrl ||
-                                (!isDemo && (state.positionsOwner != owner || lastLoadedOwner != owner))
-                            ) return@update state
-                            val replaced = state.positions.map {
-                                if (it.mint == mint) detail.position else it
-                            }
-                            val updatedPositions = if (replaced.any { it.mint == mint }) replaced else replaced + detail.position
-                            val updatedPlans = if (detail.plan != null && !state.plans.containsKey(mint)) {
-                                state.plans + (mint to detail.plan)
-                            } else {
-                                state.plans
-                            }
-                            state.copy(
-                                positions = updatedPositions,
-                                plans = updatedPlans,
-                                isSampleData = false,
-                                isStale = detail.stale,
-                                lastUpdatedMs = System.currentTimeMillis(),
-                                backendOnline = true,
-                            )
-                        }
+                        _uiState.value = updated
                     }
-                    .onFailure { err ->
-                        if (!isDemo) {
-                            _uiState.update {
-                                it.copy(statusNotice = friendlyError(err, isDemo = false))
-                            }
-                        }
-                    }
+                }.onFailure { err ->
+                    _uiState.update { it.copy(statusNotice = friendlyError(err, isDemo)) }
+                }
             } finally {
-                _uiState.update { it.copy(isLoadingDetail = false) }
+                if (isActive) _uiState.update { it.copy(isLoadingDetail = false) }
             }
         }
     }
@@ -392,44 +421,20 @@ class PortfolioViewModel(
         }
     }
 
-    /**
-     * Applies a simulated sell in Demo mode so balances, spot/exit proceeds, and exit cost
-     * update realistically after the simulated confirmation.
-     */
-    fun applySimulatedDemoSell(mint: String, pct: Int) {
-        val clamped = pct.coerceIn(1, 100)
-        val remainingFraction = (100 - clamped) / 100.0
-        _uiState.update { state ->
-            if (!state.isDemoMode) return@update state
-            val updatedPositions = state.positions.mapNotNull { pos ->
-                if (pos.mint != mint) return@mapNotNull pos
-                if (clamped >= 100) return@mapNotNull null
-                val rawTotal = pos.rawBalance.toBigIntegerOrNull() ?: BigInteger.ZERO
-                val nextRaw = rawTotal.multiply(BigInteger.valueOf((100 - clamped).toLong()))
-                    .divide(BigInteger.valueOf(100))
-                // A changed balance needs new quotes. Do not extrapolate price impact.
-                val nextCgVal = pos.coinGeckoValueUsd * remainingFraction
-                pos.copy(
-                    rawBalance = nextRaw.toString(),
-                    balanceTokens = pos.balanceTokens * remainingFraction,
-                    coinGeckoValueUsd = nextCgVal,
-                    exitProceedsUsd = 0.0,
-                    exitCost100Pct = 0.0,
-                    ladder = emptyList(),
-                    history = emptyList(),
-                )
-            }
-            state.copy(
-                positions = updatedPositions,
-                lastUpdatedMs = System.currentTimeMillis(),
-            )
-        }
+    fun applySimulatedDemoSell(position: TokenPosition, pct: Int): Boolean {
+        val state = _uiState.value
+        val updated = state.afterDemoSale(position, pct) ?: return false
+        refreshJob?.cancel()
+        detailJob?.cancel()
+        detailFetchedAtMs.remove("demo:${position.mint}")
+        _uiState.value = updated.copy(isLoadingDetail = false, isRefreshing = false, isInitialLoading = false)
+        return true
     }
 
     fun enterDemoMode() {
+        clearDetailRequests()
         val prev = _uiState.value
         refreshJob?.cancel()
-        detailFetchedAtMs.clear()
         val cached = appContext?.let { ctx ->
             PortfolioCache.load(ctx, api.baseUrl, "demo")?.let { api.parseCachedPositions("demo", it) }
         }
@@ -471,6 +476,7 @@ class PortfolioViewModel(
     }
 
     fun exitDemoMode(owner: String?) {
+        clearDetailRequests()
         refreshJob?.cancel()
         _uiState.update {
             PortfolioUiState(
@@ -517,15 +523,15 @@ class PortfolioViewModel(
         val cause = err.cause
         return when {
             err is SocketTimeoutException || cause is SocketTimeoutException || msg.contains("timeout", ignoreCase = true) ->
-                "Server timed out · pull to retry or check Profile → Backend API"
+                "Server timed out · pull to retry"
             err is ConnectException || cause is ConnectException || err is UnknownHostException || cause is UnknownHostException ->
                 if (isDemo) {
-                    "Backend unreachable · showing offline demo data (set LAN/HTTPS URL in Profile)"
+                    "Demo unavailable · check your connection and try again"
                 } else {
-                    "Can't reach backend · set your LAN/HTTPS URL in Profile → Backend API"
+                    "Can’t connect · check your network and try again"
                 }
             msg.contains("HTTP 429") ->
-                "Provider rate limit hit · retrying automatically in a moment"
+                "Too many requests · try again in a minute"
             msg.contains("HTTP 5") ->
                 "Backend returned a temporary error · pull to retry"
             else ->
