@@ -534,7 +534,10 @@ class ExitPlanApi(
                 .put("challenge", challenge.getString("challenge"))
                 .put("signature", proof.signatureBase64)
                 .put("signedMessage", proof.signedMessageBase64)
-            val response = requestJson("POST", "$url/auth/verify", verification, followRedirects = false)
+            val response = verifyAfterWalletReturn {
+                check(baseUrl == url) { "Backend address changed. Try again." }
+                requestJson("POST", "$url/auth/verify", verification, followRedirects = false)
+            }
             check(baseUrl == url) { "Backend address changed. Try again." }
             WalletSession(url, owner, response.getString("token"), response.getLong("expiresAt"))
                 .also { walletSession = it }

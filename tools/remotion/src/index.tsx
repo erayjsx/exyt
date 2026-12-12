@@ -2,12 +2,13 @@ import React from "react";
 import {
   AbsoluteFill,
   Audio,
-  Sequence,
   Composition,
   Img,
   Freeze,
   OffthreadVideo,
   registerRoot,
+  interpolate,
+  interpolateColors,
   staticFile,
   useCurrentFrame,
   delayRender,
@@ -110,15 +111,18 @@ function Phone({
           }}
         />
       ))}
-      {[...Array(10)].map((_, i) => (
+      {[...Array(turn === 0 ? 1 : 10)].map((_, i) => (
         <AbsoluteFill
           key={i}
           style={{
-            transform: "translateZ(" + (-36 + 4 * i) + "px)",
+            transform: "translateZ(" + (turn === 0 ? 0 : -36 + 4 * i) + "px)",
             borderRadius: 51,
             background:
               "linear-gradient(128deg,#454543,#efeeea 8%,#282826 24%,#8a8986 56%,#313131 78%,#f0efed 94%,#222)",
-            filter: "brightness(" + (i === 9 ? 1 : 0.47 + i * 0.035) + ")",
+            filter:
+              "brightness(" +
+              (turn === 0 || i === 9 ? 1 : 0.47 + i * 0.035) +
+              ")",
           }}
         />
       ))}
@@ -163,12 +167,8 @@ function Phone({
 
 const full = { width: "100%", height: "100%", objectFit: "cover" } as const;
 const Opening = ({ t }: { t: number }) => {
-  const enter = ease(t / 2.2);
   return (
     <>
-      <div style={{ position: "absolute", top: 77, left: 116 }}>
-        <Mark />
-      </div>
       <div style={{ position: "absolute", left: 116, top: 263, width: 814 }}>
         <div style={{ fontSize: 41, fontWeight: 450 }}>
           Selling all your SAMO · Demo
@@ -213,299 +213,351 @@ const Opening = ({ t }: { t: number }) => {
         </div>
         <div style={{ fontSize: 40, marginTop: 10 }}>11.4% below spot</div>
       </div>
-      <Phone
-        x={1430}
-        y={685 - 80 * enter}
-        size={1.23 - 0.17 * enter}
-        tilt={6 - 6 * enter}
-        turn={-19 + 19 * enter}
-      >
-        <Img style={full} src={staticFile("detail.png")} />
-      </Phone>
-      <div
-        style={{
-          position: "absolute",
-          bottom: 63,
-          left: 116,
-          fontSize: 27,
-          color: "#555550",
-        }}
-      >
-        Powered by CoinGecko API and Seeker
-      </div>
     </>
   );
 };
+// Timeline in seconds. Source recordings play at their native rate and hold
+// the last valid frame long enough for the next screen to settle.
 const clips = [
-  [7, 16, "widget"],
-  [16, 19, "connect"],
-  [19, 23, "auth"],
-  [23, 25, "verify"],
-  [25, 28, "message"],
-  [28, 31, "verified"],
-  [31, 41, "market"],
-  [41, 46, "ladder.png"],
-  [46, 51, "pool.png"],
-  [51, 72, "alert"],
-  [72, 75, "end.png"],
+  [0, 6, "detail.png", 0],
+  [6, 14, "widget", 9],
+  [14, 18, "phone-start.png", 0],
+  [18, 22, "phone-before.png", 0],
+  [22, 25, "phone-success.png", 0],
+  [25, 27, "phone-profile.png", 0],
+  [27, 30, "phone-chooser.png", 0],
+  [30, 40, "market", 10],
+  [40, 44, "ladder.png", 0],
+  [44, 48, "pool.png", 0],
+  [48, 69, "alert", 21],
+  [69, 72, "end.png", 0],
 ] as const;
 const parts = [
+  [6, "Home screen", "Your exit value.", "Five holdings in one widget."],
+  [11, "Portfolio", "Tap for details.", ""],
+  [14, "Android", "Connect with\nSolflare.", ""],
   [
-    7,
-    "Home screen",
-    "What would I\nget today?",
-    "Refresh the widget to check the estimate\nacross five demo holdings.",
-  ],
-  [
-    12,
-    "Portfolio",
-    "Open the\nbreakdown.",
-    "Tap the widget to see which token\ncosts the most to sell.",
-  ],
-  [
-    16,
-    "Android emulator",
-    "Connect a\nwallet.",
-    "This recording uses Solana Fake Wallet.",
-  ],
-  [
-    23,
+    18,
     "Sign In With Solana",
-    "Verify your\nwallet.",
-    "Sign a message for exyt.\nNo funds move.",
+    "Check the domain.",
+    "exyt-api.erayjs.workers.dev",
   ],
+  [22, "Sign In With Solana", "Wallet verified.", "No funds moved."],
+  [27, "Wallets", "Demo mode.", "Simulated balances."],
+  [30, "Demo portfolio", "Why SAMO first?", "Highest cost to sell."],
+  [35, "Price history", "Track the gap.", "Spot value vs. sale estimate."],
+  [40, "SAMO · Demo", "Cost by sale size", ""],
+  [44, "Exit plan", "Alert me at 10%.", "Full-sale cost"],
   [
-    31,
-    "Demo portfolio",
-    "Why is SAMO\nfirst?",
-    "Holdings are sorted by the cost\nof selling the full balance.",
-  ],
-  [
-    36,
-    "Price history",
-    "Track the gap.",
-    "Each point compares the spot value\nwith an estimated sale at that time.",
-  ],
-  [41, "SAMO · Demo", "Cost by sale size", ""],
-  [
-    46,
-    "Exit plan",
-    "When should\nI be alerted?",
-    "This plan watches for the cost of a full\nsale to cross 10%.",
-  ],
-  [
-    51,
+    48,
     "Test notification",
-    "Try the alert.",
-    "A sample push goes to this phone.\nNo price change is required.",
+    "Send a test alert.",
+    "Check delivery on your phone.",
   ],
-  [
-    59,
-    "Test notification",
-    "Tap to review.",
-    "The notification opens a quote for\n25% of the demo SAMO balance.",
-  ],
-  [
-    65,
-    "Demo sale",
-    "Check the\namount.",
-    "The dollar estimate and the expected\nUSDC output are shown separately.",
-  ],
-  [
-    70,
-    "Simulation",
-    "Only the demo\nbalance changes.",
-    "No transaction is sent.",
-  ],
+  [56, "Test notification", "Tap to review.", "Sell 25% of SAMO?"],
+  [62, "Demo sale", "Check the quote.", "USD estimate and USDC output."],
+  [67, "Simulation", "Demo balance\nupdated.", "No transaction sent."],
 ] as const;
-// Hold the actual frames either side of Android's blank activity transitions.
-function Recording({ name }: { name: string }) {
+const fps = 30;
+const ramp = (t: number, a: number, b: number) => ease((t - a) / (b - a));
+
+// Use the real frames on both sides of a blank Android activity switch.
+// Dissolve only the glass, leaving the camera and metal frame in motion.
+function Screen({ name, length }: { name: string; length: number }) {
   const frame = useCurrentFrame();
+  if (!length) return <Img src={staticFile(name)} style={full} />;
   const media = (
     <OffthreadVideo muted src={staticFile(name + ".mp4")} style={full} />
   );
-  if (name === "widget" && frame >= 148 && frame < 190) {
-    return <Freeze frame={frame < 154 ? 147 : 190}>{media}</Freeze>;
+  // Smooth the launcher, wallet and notification-shade switches too.
+  const gaps: Record<string, number[][]> = {
+    widget: [[147, 190, 155]],
+    alert: [
+      [255, 273, 263],
+      [378, 441, 414],
+    ],
+  };
+  const gap = gaps[name]?.find(
+    ([before, after]) => frame > before && frame < after,
+  );
+  if (gap) {
+    const mix = ramp(frame, gap[2] - 8, gap[2] + 10);
+    return (
+      <>
+        {mix < 1 && (
+          <AbsoluteFill>
+            <Freeze frame={gap[0]}>{media}</Freeze>
+          </AbsoluteFill>
+        )}
+        {mix > 0 && (
+          <AbsoluteFill style={{ opacity: mix }}>
+            <Freeze frame={gap[1]}>{media}</Freeze>
+          </AbsoluteFill>
+        )}
+      </>
+    );
   }
-  if (name === "alert" && frame >= 379 && frame < 441) {
-    return <Freeze frame={frame < 414 ? 378 : 441}>{media}</Freeze>;
-  }
-  return media;
+  return frame >= length * fps - 1 ? (
+    <Freeze frame={length * fps - 2}>{media}</Freeze>
+  ) : (
+    media
+  );
 }
 
-function Stage({ t }: { t: number }) {
-  const [start, section, title, note] = parts.filter((p) => p[0] <= t).at(-1)!;
-  const wallet = t >= 16 && t < 31;
-  const left = wallet || (t >= 51 && t < 75);
-  const dark = wallet || (t >= 41 && t < 51);
-  const close = t >= 19 && t < 31;
-  const zoom = (a: number, b: number) =>
-    ease((t - a) / 0.7) * ease((b - t) / 0.7);
-  const top = zoom(7, 12.1) + zoom(34.8, 39.5) * 0.52 + zoom(54.1, 64);
-  const review = zoom(65, 69);
-  const ladder = t >= 41 && t < 46,
-    plan = t >= 46 && t < 51;
-  const size = close
-    ? 1.86
-    : ladder
-      ? 1.91
-      : plan
-        ? 1.66
-        : 0.945 + top * 0.88 + review * 0.48;
-  const y = close
-    ? 980
-    : ladder
-      ? 449
-      : plan
-        ? 124
-        : 540 + top * 414 + review * 105;
-  const age = t - start,
-    show = ease(age / 0.35);
-  const muted = dark ? "#bbbcbf" : "#53534e";
+// Each key is [time, x, y, scale, roll, yaw]. Paired holds protect reading time.
+const path = [
+  [0, 1430, 685, 1.23, 6, -19],
+  [1.6, 1430, 605, 1.06, 0, 0],
+  [5.6, 1430, 605, 1.06, 0, 0],
+  [6.7, 1413, 954, 1.825, 0, 0],
+  [10.45, 1413, 954, 1.825, 0, 0],
+  [11.55, 1413, 540, 0.945, 0, 0],
+  [13.35, 1413, 540, 0.945, 0, 0],
+  [14.65, 535, 540, 0.945, 0, 0],
+  [15.6, 535, 540, 0.945, 0, 0],
+  [16.65, 535, 305, 1.48, 0, 0],
+  [17.55, 535, 305, 1.48, 0, 0],
+  [18.7, 535, 980, 1.86, 0, 0],
+  [26.45, 535, 980, 1.86, 0, 0],
+  [27.7, 535, 146, 1.68, 0, 0],
+  [29.35, 535, 146, 1.68, 0, 0],
+  [30.65, 1413, 540, 0.945, 0, 0],
+  [34, 1413, 540, 0.945, 0, 0],
+  [35.3, 1413, 750, 1.4, 0, 0],
+  [38.9, 1413, 750, 1.4, 0, 0],
+  [40.3, 1413, 449, 1.91, 0, 0],
+  [43.4, 1413, 449, 1.91, 0, 0],
+  [44.6, 1413, 124, 1.66, 0, 0],
+  [47.35, 1413, 124, 1.66, 0, 0],
+  [48.65, 535, 540, 0.945, 0, 0],
+  [51.2, 535, 540, 0.945, 0, 0],
+  [52.4, 535, 954, 1.825, 0, 0],
+  [60.8, 535, 954, 1.825, 0, 0],
+  [62.2, 535, 645, 1.425, 0, 0],
+  [65, 535, 645, 1.425, 0, 0],
+  [66.1, 535, 540, 0.945, 0, 0],
+  [71.3, 535, 540, 0.945, 0, 0],
+  [72.55, 270, 735, 0.69, -6, 19],
+];
+function Camera({ t }: { t: number }) {
+  const [x, y, size, tilt, turn] = [1, 2, 3, 4, 5].map((i) =>
+    interpolate(
+      t,
+      path.map((k) => k[0]),
+      path.map((k) => k[i]),
+      { easing: ease, extrapolateRight: "clamp" },
+    ),
+  );
+  const arc = (a: number, b: number) =>
+    t <= a || t >= b ? 0 : Math.sin(Math.PI * ramp(t, a, b)) ** 2;
+  const swing = arc(13.35, 14.65) - arc(29.35, 30.65) + arc(47.35, 48.65);
   return (
-    <AbsoluteFill
-      style={{
-        background: dark ? "#202124" : paper,
-        color: dark ? paper : ink,
-      }}
-    >
-      <Phone x={left ? 535 : 1413} y={y} size={size}>
-        {clips.map(([a, b, name]) => (
-          <Sequence
-            key={name}
-            from={a * 30}
-            durationInFrames={(b - a) * 30}
-            name={name}
-          >
-            {name.endsWith(".png") ? (
-              <Img src={staticFile(name)} style={full} />
-            ) : (
-              <Recording name={name} />
-            )}
-          </Sequence>
-        ))}
+    <AbsoluteFill style={{ opacity: 1 - ramp(t, 71.35, 72.5) }}>
+      <Phone
+        x={x}
+        y={y - 24 * Math.abs(swing)}
+        size={size - 0.09 * Math.abs(swing)}
+        tilt={tilt - 3 * swing}
+        turn={turn + 15 * swing}
+      >
+        {clips
+          .filter(([a, b]) => t >= a && t < b + 0.5)
+          .map(([a, , name, length]) => (
+            <AbsoluteFill
+              key={name}
+              style={{
+                opacity: a === 0 ? 1 : ramp(t, a, a + 0.31),
+              }}
+            >
+              <Freeze frame={Math.round((t - a) * fps)}>
+                <Screen name={name} length={length} />
+              </Freeze>
+            </AbsoluteFill>
+          ))}
       </Phone>
-      <div style={{ position: "absolute", left: left ? 1065 : 110, top: 86 }}>
-        <Mark dark={dark} />
-      </div>
-      <div
-        style={{
-          position: "absolute",
-          left: left ? 1065 : 110,
-          top: ladder ? 234 : 307,
-          width: 788,
-          opacity: show,
-          transform: "translateY(" + (1 - show) * 16 + "px)",
-        }}
-      >
-        <div style={{ fontSize: 33, color: muted, marginBottom: 37 }}>
-          {section}
-        </div>
-        {ladder ? (
-          <>
-            <div
-              style={{
-                fontWeight: 530,
-                fontSize: 78,
-                letterSpacing: -4,
-                marginBottom: 40,
-              }}
-            >
-              Cost by sale size
-            </div>
-            {["10", "25", "50", "100"].map((n, i) => (
-              <div
-                key={n}
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 32,
-                  height: 96,
-                  fontSize: 42,
-                  opacity: ease((age - i * 0.32) / 0.35),
-                }}
-              >
-                <span style={{ width: 120 }}>{n}%</span>
-                <div style={{ width: 405 }}>
-                  <div
-                    style={{
-                      height: 15,
-                      background: i === 3 ? "#ff946d" : paper,
-                      width:
-                        ([1.5, 3.3, 6.1, 11.4][i] / 11.4) *
-                        405 *
-                        ease((age - i * 0.32) / 0.65),
-                    }}
-                  />
-                </div>
-                <span>{[1.5, 3.3, 6.1, 11.4][i]}%</span>
-              </div>
-            ))}
-          </>
-        ) : (
-          <>
-            <div
-              style={{
-                fontWeight: 510,
-                fontSize: 91,
-                letterSpacing: -4.4,
-                lineHeight: 1.04,
-                whiteSpace: "pre",
-              }}
-            >
-              {title}
-            </div>
-            <div
-              style={{
-                fontSize: 38,
-                whiteSpace: "pre",
-                lineHeight: 1.36,
-                marginTop: 48,
-                color: muted,
-              }}
-            >
-              {note}
-            </div>
-          </>
-        )}
-      </div>
-      <div
-        style={{
-          position: "absolute",
-          bottom: 62,
-          left: left ? 1065 : 110,
-          fontSize: 27,
-          color: muted,
-        }}
-      >
-        Powered by CoinGecko API and Seeker
-      </div>
     </AbsoluteFill>
   );
 }
+function Stage({ t }: { t: number }) {
+  const [start, section, title, note] = parts.filter((p) => p[0] <= t).at(-1)!;
+  const next = parts.find((p) => p[0] > t)?.[0] ?? 72;
+  const ladder = start === 40;
+  const age = t - start;
+  const show = ramp(age, 0, 0.43) * (1 - ramp(t, next - 0.38, next));
+  return (
+    <div
+      style={{
+        position: "absolute",
+        top: ladder ? 234 : 307,
+        width: 788,
+        opacity: show,
+        transform:
+          "translateY(" +
+          (32 * (1 - ramp(age, 0, 0.49)) - 20 * ramp(t, next - 0.38, next)) +
+          "px)",
+      }}
+    >
+      <div
+        style={{
+          fontSize: 33,
+          color: "inherit",
+          opacity: 0.78,
+          marginBottom: 37,
+        }}
+      >
+        {section}
+      </div>
+      {ladder ? (
+        <>
+          <div
+            style={{
+              fontWeight: 530,
+              fontSize: 78,
+              letterSpacing: -4,
+              marginBottom: 40,
+            }}
+          >
+            Cost by sale size
+          </div>
+          {["10", "25", "50", "100"].map((n, i) => (
+            <div
+              key={n}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 32,
+                height: 96,
+                fontSize: 42,
+                opacity: ease((age - i * 0.21) / 0.72),
+              }}
+            >
+              <span style={{ width: 120 }}>{n}%</span>
+              <div style={{ width: 405 }}>
+                <div
+                  style={{
+                    height: 15,
+                    background: i === 3 ? "#ff946d" : paper,
+                    width:
+                      ([1.5, 3.3, 6.1, 11.4][i] / 11.4) *
+                      405 *
+                      ease((age - i * 0.21) / 0.68),
+                  }}
+                />
+              </div>
+              <span>{[1.5, 3.3, 6.1, 11.4][i]}%</span>
+            </div>
+          ))}
+        </>
+      ) : (
+        <>
+          <div
+            style={{
+              fontWeight: 510,
+              fontSize: 91,
+              letterSpacing: -4.4,
+              lineHeight: 1.04,
+              whiteSpace: "pre",
+            }}
+          >
+            {title}
+          </div>
+          <div
+            style={{
+              fontSize: 38,
+              whiteSpace: "pre",
+              lineHeight: 1.36,
+              marginTop: 48,
+              color: "inherit",
+              opacity: 0.78,
+            }}
+          >
+            {note}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
 function Film() {
-  const t = useCurrentFrame() / 30;
+  // Map original capture seconds to 12-frame steps, keeping the footage and camera in sync.
+  const sourceFrame = Math.round(
+    interpolate(
+      useCurrentFrame(),
+      [0, 9, 16, 20, 25, 30, 36, 40, 47, 54, 61, 66, 75, 82, 88, 94, 100].map(
+        (step) => step * 12,
+      ),
+      [0, 6, 11, 14, 18, 22, 27, 30, 35, 40, 44, 48, 56, 62, 67, 72, 76],
+    ) * fps,
+  );
+  const t = sourceFrame / fps;
+  const side = (t >= 14 && t < 30) || t >= 48;
+  const light =
+    ramp(t, 13.5, 14.5) -
+    ramp(t, 29.5, 30.5) +
+    ramp(t, 39.5, 40.5) -
+    ramp(t, 47.5, 48.5);
+  const bg = interpolateColors(light, [0, 1], [paper, "#202124"]);
+  const switchTimes = [14, 30, 40, 48];
+  const textFade = switchTimes.reduce(
+    (a, n) =>
+      a * (1 - ramp(t, n - 0.67, n - 0.24) + ramp(t, n + 0.22, n + 0.67)),
+    1,
+  );
+  const finish = ramp(t, 72, 72.75);
   return (
     <AbsoluteFill
       style={{
         fontFamily: "Rubik",
-        background: paper,
-        color: ink,
+        background: bg,
+        color: light > 0.5 ? paper : ink,
         letterSpacing: "-.025em",
         overflow: "hidden",
       }}
     >
-      <Audio src={staticFile("score.wav")} volume={0.66} />
-      {t < 7 ? (
-        <Opening t={t} />
-      ) : t < 75 ? (
-        <Stage t={t} />
-      ) : (
+      <Audio src={staticFile("score.wav")} volume={0.68} />
+      {t < 73 && <Camera t={t} />}
+      {t < 72 && (
+        <AbsoluteFill style={{ opacity: textFade * (1 - ramp(t, 71.35, 72)) }}>
+          <div
+            style={{ position: "absolute", left: side ? 1065 : 110, top: 86 }}
+          >
+            <Mark dark={light > 0.5} />
+          </div>
+          {t < 6 ? (
+            <AbsoluteFill
+              style={{
+                opacity: 1 - ramp(t, 5.58, 6),
+                transform: "translateY(" + -22 * ramp(t, 5.5, 6) + "px)",
+              }}
+            >
+              <Opening t={t} />
+            </AbsoluteFill>
+          ) : (
+            <div style={{ position: "absolute", left: side ? 1065 : 110 }}>
+              <Stage t={t} />
+            </div>
+          )}
+          <div
+            style={{
+              position: "absolute",
+              bottom: 62,
+              left: side ? 1065 : 110,
+              fontSize: 27,
+              opacity: 0.75,
+            }}
+          >
+            Powered by CoinGecko API and Seeker
+          </div>
+        </AbsoluteFill>
+      )}
+      {t >= 72 && (
         <AbsoluteFill
           style={{
             alignItems: "center",
             justifyContent: "center",
-            opacity: ease((t - 75) / 0.45),
+            opacity: finish,
+            transform: "translateY(" + (1 - finish) * 44 + "px)",
           }}
         >
           <div style={{ transform: "scale(1.65)", marginBottom: 85 }}>
@@ -514,7 +566,13 @@ function Film() {
           <div style={{ fontSize: 116, letterSpacing: -6, fontWeight: 530 }}>
             Know your real exit.
           </div>
-          <div style={{ fontSize: 43, marginTop: 52 }}>
+          <div
+            style={{
+              fontSize: 43,
+              marginTop: 52,
+              opacity: ramp(t, 72.4, 73.15),
+            }}
+          >
             github.com/erayjsx/exyt
           </div>
           <div style={{ position: "absolute", bottom: 76, fontSize: 30 }}>
@@ -529,9 +587,9 @@ registerRoot(() => (
   <Composition
     id="Exyt"
     component={Film}
-    fps={30}
+    fps={fps}
     width={1920}
     height={1080}
-    durationInFrames={2400}
+    durationInFrames={40 * fps}
   />
 ));

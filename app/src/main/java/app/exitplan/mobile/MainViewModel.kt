@@ -4,6 +4,7 @@ import android.app.Application
 import android.util.Base64
 import androidx.activity.ComponentActivity
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.withResumed
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewModelScope
 import app.exitplan.mobile.data.EXYT_IDENTITY_URI
@@ -17,6 +18,7 @@ import com.solanamobile.seekerconnect.android.MwaSeekerLink
 import com.solanamobile.seekerconnect.android.SharedPreferencesAuthorizationCache
 import com.solanamobile.seekerconnect.compose.SeekerConnectDialogState
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -75,6 +77,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         try {
             val result = seekerConnect.signIn(host, payload)
             check(result.address == owner) { "The signing wallet changed. Try again." }
+            // MWA can deliver the signature before Android restores network access.
+            host.lifecycle.withResumed { }
+            delay(450)
+            check(_uiState.value.address == owner) { "The connected wallet changed." }
             return WalletSignInProof(
                 signedMessageBase64 = Base64.encodeToString(result.signedMessage, Base64.NO_WRAP),
                 signatureBase64 = Base64.encodeToString(result.signature, Base64.NO_WRAP),

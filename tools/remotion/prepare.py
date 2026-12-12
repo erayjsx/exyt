@@ -18,14 +18,12 @@ path = ET.parse(res / "values/exyt_mark.xml").find("string").text
 )
 for image in ["detail", "end", "pool", "ladder"]:
     shutil.copy(src / (image + ".png"), dest)
+# Only masked captures of the app are used. Never stage a raw wallet screen.
+for name in ["start", "before", "success", "profile", "chooser"]:
+    shutil.copy(src / "revision/live" / f"phone-{name}.png", dest)
 # (filename, recording, first second, last second, output seconds)
 cuts = [
     ("widget", "widget", 0, 9.3, 9),
-    ("connect", "tour", 0.9, 4.2, 3),
-    ("auth", "tour", 13.7, 20.1, 4),
-    ("verify", "tour", 28.1, 30.8, 2),
-    ("message", "tour", 40.65, 45.3, 3),
-    ("verified", "tour", 45.6, 47.1, 3),
     ("market", "market", 0, 10.5, 10),
     ("alert", "delivery", 0, 26.9, 21),
 ]

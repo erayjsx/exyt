@@ -2,7 +2,7 @@
 
 **Know your real exit before liquidity fades.**
 
-[Download signed APK](https://github.com/erayjsx/exyt/releases/download/v1.2.1/app-release.apk) · [Watch the 80-second demo](https://exyt-api.erayjs.workers.dev/exyt-demo.mp4) · [Project site](https://exyt-api.erayjs.workers.dev/) · [Release notes](https://github.com/erayjsx/exyt/releases/tag/v1.2.1)
+[Download signed APK](https://github.com/erayjsx/exyt/releases/download/v1.2.2/app-release.apk) · [Watch the 40-second demo](https://exyt-api.erayjs.workers.dev/exyt-demo.mp4) · [Project site](https://exyt-api.erayjs.workers.dev/) · [Release notes](https://github.com/erayjsx/exyt/releases/tag/v1.2.2)
 
 exyt compares the spot value of your Solana tokens with the estimated USDC you could receive by selling them. Choose a sale size, monitor liquidity and review the latest order before signing. No server-side automatic sales.
 
@@ -166,9 +166,9 @@ apksigner verify --print-certs app/build/outputs/apk/release/app-release.apk
 
 ## Screenshots
 
-| Fake Wallet identity | Portfolio | Home screen widget | Review a sale |
-| --- | --- | --- | --- |
-| ![Fake Wallet verifies exyt](docs/screenshots/06-wallet.png) | ![Holdings](docs/screenshots/02-home.png) | ![Android widget showing estimated proceeds and exit cost](docs/screenshots/09-widget.png) | ![Sale](docs/screenshots/04-sell.png) |
+| Portfolio | Home screen widget | Review a sale |
+| --- | --- | --- |
+| ![Holdings](docs/screenshots/02-home.png) | ![Android widget showing estimated proceeds and exit cost](docs/screenshots/09-widget.png) | ![Sale](docs/screenshots/04-sell.png) |
 
 ## Data limits and verification
 
@@ -178,7 +178,7 @@ The watcher collects five-minute observations for armed plans and the demo portf
 
 On a physical Android 15 phone, the v1.2.0 widget loaded five demo quotes, refreshed and opened exyt. A test sent via the deployed Worker and FCM arrived with the app in the background and opened the simulated sale review.
 
-The [80-second Android walkthrough](https://exyt-api.erayjs.workers.dev/exyt-demo.mp4) uses emulator recordings. At 0:07 the widget shows how much of the spot value you could keep. At 0:16 Solana Fake Wallet demonstrates connection and message signing. At 0:41 the four quotes show how the cost changes with sale size. At 0:51 the app requests a fixed test alert through the Worker and Firebase. Tapping it opens a simulated 25% SAMO sale. No market trigger or mainnet trade occurs.
+The [40-second Android walkthrough](https://exyt-api.erayjs.workers.dev/exyt-demo.mp4) combines emulator footage with redacted exyt screens from a physical Android phone. At 0:08, the phone shows the sign-in flow and verified status after signing in Solflare with v1.2.2. At 0:16, the walkthrough switches to demo holdings. At 0:30, a Firebase test notification opens a simulated sale of 25% of the SAMO balance. No market trigger or mainnet trade occurs.
 
 [English captions](https://exyt-api.erayjs.workers.dev/exyt.en.vtt) · [Video production notes](tools/remotion/README.md)
 
