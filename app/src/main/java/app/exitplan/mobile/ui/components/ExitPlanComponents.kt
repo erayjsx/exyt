@@ -675,20 +675,6 @@ fun CoinGeckoApiLogo(
 }
 
 @Composable
-fun GeckoTerminalLogo(
-    modifier: Modifier = Modifier,
-    height: Dp = 14.dp,
-) {
-    val links = androidx.compose.ui.platform.LocalUriHandler.current
-    Image(
-        painter = painterResource(R.drawable.geckoterminal_logo),
-        contentDescription = "GeckoTerminal",
-        modifier = modifier.height(height).clickable { links.openUri("https://www.geckoterminal.com/") },
-        contentScale = ContentScale.Fit,
-    )
-}
-
-@Composable
 fun PoweredByFooter(
     modifier: Modifier = Modifier,
     compact: Boolean = false,
@@ -709,11 +695,8 @@ fun PoweredByFooter(
 
 @Composable
 fun ContentPoweredByFooter(modifier: Modifier = Modifier) {
-    val links = androidx.compose.ui.platform.LocalUriHandler.current
-    Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+    Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         PoweredByFooter(compact = true)
-        Text("On-chain data by GeckoTerminal ↗", fontSize = 12.sp, color = ExitPlanColors.TextSecondary,
-            modifier = Modifier.clickable { links.openUri("https://www.geckoterminal.com/") }.padding(8.dp))
     }
 }
 

@@ -355,7 +355,7 @@ class ExitPlanApi(
         if (requestId == null || tx == null) {
             throw IllegalStateException(
                 json.nonBlankString("errorMessage") ?: json.nonBlankString("error")
-                    ?: "Jupiter could not prepare a swap for this amount.",
+                    ?: "Could not prepare a swap for this amount.",
             )
         }
         val terms = SwapTerms(

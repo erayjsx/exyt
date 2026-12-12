@@ -11,14 +11,14 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.view.View
 import android.widget.RemoteViews
 import app.exitplan.mobile.MainActivity
 import app.exitplan.mobile.R
 import app.exitplan.mobile.data.ExitPlanApi
 import app.exitplan.mobile.data.PositionsResponse
 import kotlinx.coroutines.*
-import java.text.DateFormat
-import java.util.Date
+import android.text.format.DateUtils
 
 class ExitWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
@@ -70,15 +70,27 @@ class ExitWidget : AppWidgetProvider() {
             val refresh = Intent(context, ExitWidget::class.java).setAction(REFRESH)
             views.setOnClickPendingIntent(R.id.widget_refresh, PendingIntent.getBroadcast(context, JOB, refresh, flags))
             val link = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.coingecko.com/en/api"))
-            views.setOnClickPendingIntent(R.id.widget_source, PendingIntent.getActivity(context, JOB + 1, link, flags))
+            views.setOnClickPendingIntent(R.id.widget_spot, PendingIntent.getActivity(context, JOB + 1, link, flags))
             val summary = response?.let(::summarize)
-            views.setTextViewText(R.id.widget_scope, if (wallet == null) "Demo · Exit estimate" else "Wallet · Exit estimate")
+            views.setTextViewText(R.id.widget_scope, context.getString(if (wallet == null) R.string.widget_demo_title else R.string.widget_title))
             views.setTextViewText(R.id.widget_amount, summary?.amount ?: status)
+            val spot = summary?.spot.orEmpty()
+            views.setViewVisibility(R.id.widget_spot, if (spot.isBlank()) View.GONE else View.VISIBLE)
+            views.setTextViewText(R.id.widget_spot, spot)
+            views.setContentDescription(R.id.widget_spot, context.getString(R.string.widget_spot_source, spot))
+            views.setTextViewText(R.id.widget_coverage, summary?.coverage.orEmpty())
+            val share = summary?.proceedsPermille
+            views.setViewVisibility(R.id.widget_split, if (share == null) View.GONE else View.VISIBLE)
+            views.setProgressBar(R.id.widget_split, 1000, share ?: 0, false)
             views.setTextViewText(R.id.widget_cost, summary?.cost.orEmpty())
             views.setTextViewText(R.id.widget_risk, summary?.risk.orEmpty())
-            val time = response?.let { DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(it.fetchedAtMs)) }
-            val stamp = if (time == null) "" else " · " + (if (response.stale) "Cached " else "") + time
-            views.setTextViewText(R.id.widget_source, context.getString(R.string.widget_source) + stamp)
+            val time = response?.let {
+                val format = if (DateUtils.isToday(it.fetchedAtMs)) DateUtils.FORMAT_SHOW_TIME
+                    else DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH
+                DateUtils.formatDateTime(context, it.fetchedAtMs, format)
+            }
+            val stamp = if (time == null) "" else if (response.stale) "Cached · $time" else time
+            views.setTextViewText(R.id.widget_time, stamp)
             AppWidgetManager.getInstance(context).updateAppWidget(provider(context), views)
         }
     }

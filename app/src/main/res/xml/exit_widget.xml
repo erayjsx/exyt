@@ -1,5 +1,5 @@
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
-    android:initialLayout="@layout/exit_widget"
+    android:initialLayout="@layout/widget_loading"
     android:previewLayout="@layout/exit_widget"
     android:description="@string/widget_description"
     android:minWidth="240dp"

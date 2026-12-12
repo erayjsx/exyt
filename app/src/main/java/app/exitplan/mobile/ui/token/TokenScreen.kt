@@ -74,7 +74,6 @@ import app.exitplan.mobile.ui.components.ContentPoweredByFooter
 import app.exitplan.mobile.ui.components.ExitPlanButton
 import app.exitplan.mobile.ui.components.ExitPlanButtonVariant
 import app.exitplan.mobile.ui.components.FeedbackTone
-import app.exitplan.mobile.ui.components.GeckoTerminalLogo
 import app.exitplan.mobile.ui.components.Glyph
 import app.exitplan.mobile.ui.components.HapticStyle
 import app.exitplan.mobile.ui.components.LineIcon
@@ -305,7 +304,7 @@ fun TokenScreen(
             SectionLabel(
                 text = "Liquidity & safety",
                 modifier = Modifier.padding(top = 22.dp, bottom = 10.dp),
-                trailing = { GeckoTerminalLogo(height = 14.dp) },
+                trailing = { CoinGeckoApiLogo(height = 14.dp) },
             )
             SurfaceCard {
                 RowItem(
@@ -1055,22 +1054,7 @@ fun TokenActionsSheet(
             )
             SheetListItem(
                 icon = LineIcon.ExternalLink,
-                title = "View on GeckoTerminal",
-                titleContent = {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = "View on",
-                            color = ExitPlanColors.TextPrimary,
-                            fontSize = 14.sp,
-                            lineHeight = 19.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        GeckoTerminalLogo(height = 16.dp)
-                    }
-                },
+                title = "View pool chart",
                 subtitle = "Open CoinGecko onchain pool chart",
                 showDivider = false,
                 onClick = {

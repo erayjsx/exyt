@@ -2,7 +2,8 @@
     <string name="app_name">exyt</string>
     <string name="widget_name">exyt · Exit estimate</string>
     <string name="widget_description">See estimated exit proceeds, spot value and quote coverage. Starts with a demo portfolio.</string>
-    <string name="widget_wait">Exit estimate</string>
-    <string name="widget_refresh">Refresh ↻</string>
-    <string name="widget_source">CoinGecko API ↗</string>
+    <string name="widget_title">Exit estimate</string>
+    <string name="widget_wait">Updating…</string>
+    <string name="widget_refresh">Refresh quotes</string>
+    <string name="widget_spot_source">%1$s, price data by CoinGecko</string>
 </resources>

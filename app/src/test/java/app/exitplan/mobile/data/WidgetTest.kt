@@ -16,12 +16,24 @@ class WidgetTest {
     @Test fun missingQuotesAreExcludedAndCoverageIsVisible() {
         val summary = summarize(payload)
         assertEquals("$1,113.29", summary.amount)
-        assertTrue(summary.risk.startsWith("1/28 quoted"))
-        assertTrue(summary.cost.contains("12.4%"))
+        assertEquals("1/28 quoted", summary.coverage)
+        assertTrue(summary.risk.startsWith(quoted.symbol))
+        assertTrue(summary.spot.startsWith("Spot $"))
+        assertEquals("Cost $157.59 (12.4%)", summary.cost)
+        assertEquals(876, summary.proceedsPermille)
+    }
+
+    @Test fun noSpotReferenceHidesTheBarAndCost() {
+        val summary = summarize(payload.copy(positions = listOf(quoted.copy(coinGeckoValueUsd = 0.0))))
+        assertNull(summary.proceedsPermille)
+        assertTrue(summary.cost.isEmpty())
     }
 
     @Test fun missingDataIsDistinctFromAnEmptyWallet() {
-        assertEquals("No quotes", summarize(payload.copy(positions = listOf(unavailable))).amount)
+        val missing = summarize(payload.copy(positions = listOf(unavailable)))
+        assertEquals("No quotes", missing.amount)
+        assertEquals("0/28 quoted", missing.coverage)
+        assertTrue(missing.cost.isEmpty() && missing.spot.isEmpty())
         assertEquals("No eligible tokens", summarize(payload.copy(positions = emptyList())).amount)
     }
 }

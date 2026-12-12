@@ -1,0 +1,21 @@
+<resources>
+    <style name="WidgetLine">
+        <item name="android:fontFamily">@font/rubik</item>
+        <item name="android:layout_height">match_parent</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:includeFontPadding">false</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:ellipsize">end</item>
+        <item name="android:textSize">11sp</item>
+        <item name="android:textColor">#ABABB4</item>
+    </style>
+
+    <!-- Demo snapshot shown only by the launcher picker. -->
+    <string name="widget_demo_title">Demo exit estimate</string>
+    <string name="widget_preview_amount" translatable="false">$14,047.11</string>
+    <string name="widget_preview_spot" translatable="false">Spot $14,951.99</string>
+    <string name="widget_preview_cost" translatable="false">Cost $904.88 (6.1%)</string>
+    <string name="widget_preview_coverage" translatable="false">5/5 quoted</string>
+    <string name="widget_preview_risk" formatted="false" translatable="false">SAMO 11.4% cost</string>
+    <string name="widget_preview_time" translatable="false">6:06 PM</string>
+</resources>

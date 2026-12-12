@@ -1,21 +1,124 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_panel"
-    android:layout_width="match_parent" android:layout_height="match_parent"
-    android:orientation="vertical" android:gravity="center_vertical"
-    android:background="@drawable/widget_panel" android:paddingHorizontal="16dp" android:paddingVertical="8dp">
-    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical">
-        <ImageView android:layout_width="20dp" android:layout_height="20dp" android:src="@drawable/exyt_mark" android:contentDescription="@string/app_name"/>
-        <TextView android:id="@+id/widget_scope" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
-            android:layout_marginStart="8dp" android:textColor="#ECECFF" android:textStyle="bold" android:textSize="13sp" android:maxLines="1" android:text="@string/widget_name"/>
-        <TextView android:id="@+id/widget_refresh" android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:textColor="#D0D3FF" android:textSize="12sp" android:paddingVertical="4dp" android:text="@string/widget_refresh"/>
-    </LinearLayout>
-    <TextView android:id="@+id/widget_amount" android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:maxLines="1" android:ellipsize="end" android:textColor="#FFFFFF" android:textSize="26sp" android:textStyle="bold" android:text="@string/widget_wait"/>
-    <TextView android:id="@+id/widget_cost" android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:maxLines="1" android:ellipsize="end" android:textColor="#FFD0AA" android:textSize="13sp"/>
-    <TextView android:id="@+id/widget_risk" android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:maxLines="1" android:ellipsize="end" android:textColor="#F1F1FC" android:textSize="12sp" android:layout_marginTop="3dp"/>
-    <TextView android:id="@+id/widget_source" android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:maxLines="1" android:textColor="#C6CAE6" android:textSize="11sp" android:text="@string/widget_source"/>
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:paddingHorizontal="18dp"
+    android:background="@drawable/widget_panel"
+    android:orientation="vertical">
+
+    <!-- These sample values are only visible in the launcher picker. -->
+    <RelativeLayout
+        android:layout_width="match_parent"
+        android:layout_height="36dp"
+        android:layout_weight="1">
+        <ImageView
+            android:id="@+id/widget_mark"
+            android:layout_width="18dp"
+            android:layout_height="17dp"
+            android:layout_centerVertical="true"
+            android:contentDescription="@string/app_name"
+            android:src="@drawable/exyt_mark" />
+        <ImageView
+            android:id="@+id/widget_refresh"
+            android:layout_width="48dp"
+            android:layout_height="match_parent"
+            android:layout_alignParentEnd="true"
+            android:layout_marginEnd="-14dp"
+            android:scaleType="center"
+            android:contentDescription="@string/widget_refresh"
+            android:src="@drawable/widget_refresh" />
+        <TextView
+            android:id="@+id/widget_time"
+            style="@style/WidgetLine"
+            android:layout_width="wrap_content"
+            android:layout_toStartOf="@id/widget_refresh"
+            android:layout_marginEnd="-4dp"
+            android:text="@string/widget_preview_time" />
+        <TextView
+            android:id="@+id/widget_scope"
+            style="@style/WidgetLine"
+            android:layout_width="match_parent"
+            android:layout_toEndOf="@id/widget_mark"
+            android:layout_toStartOf="@id/widget_time"
+            android:layout_marginHorizontal="8dp"
+            android:text="@string/widget_demo_title"
+            android:textSize="13sp"
+            android:textColor="#E7E7EB" />
+    </RelativeLayout>
+
+    <TextView
+        android:id="@+id/widget_amount"
+        style="@style/WidgetLine"
+        android:layout_width="match_parent"
+        android:layout_height="36dp"
+        android:layout_weight="0.55"
+        android:autoSizeTextType="uniform"
+        android:autoSizeMinTextSize="14sp"
+        android:autoSizeMaxTextSize="43sp"
+        android:autoSizeStepGranularity="1sp"
+        android:text="@string/widget_preview_amount"
+        android:textColor="#FFFFFF"
+        android:fontVariationSettings="'wght' 550"
+        android:letterSpacing="-0.04" />
+
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="12dp"
+        android:layout_weight="0.5">
+        <ProgressBar
+            android:id="@+id/widget_split"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="4dp"
+            android:layout_gravity="bottom"
+            android:importantForAccessibility="no"
+            android:progressDrawable="@drawable/widget_split"
+            android:indeterminate="false"
+            android:max="1000"
+            android:progress="939" />
+    </FrameLayout>
+
+    <RelativeLayout
+        android:layout_width="match_parent"
+        android:layout_height="23dp"
+        android:layout_weight="0.3">
+        <TextView
+            android:id="@+id/widget_cost"
+            style="@style/WidgetLine"
+            android:layout_width="wrap_content"
+            android:layout_alignParentEnd="true"
+            android:text="@string/widget_preview_cost"
+            android:textSize="13sp"
+            android:textColor="#FF996E" />
+        <TextView
+            android:id="@+id/widget_spot"
+            style="@style/WidgetLine"
+            android:layout_width="match_parent"
+            android:layout_toStartOf="@id/widget_cost"
+            android:drawableStart="@drawable/widget_coin"
+            android:drawablePadding="5dp"
+            android:layout_marginEnd="6dp"
+            android:text="@string/widget_preview_spot"
+            android:textSize="13sp"
+            android:textColor="#E7E7EB" />
+    </RelativeLayout>
+
+    <RelativeLayout
+        android:layout_width="match_parent"
+        android:layout_height="26dp"
+        android:layout_weight="1.15">
+        <TextView
+            android:id="@+id/widget_coverage"
+            style="@style/WidgetLine"
+            android:layout_width="wrap_content"
+            android:text="@string/widget_preview_coverage" />
+        <TextView
+            android:id="@+id/widget_risk"
+            style="@style/WidgetLine"
+            android:layout_width="match_parent"
+            android:layout_toEndOf="@id/widget_coverage"
+            android:layout_marginStart="6dp"
+            android:gravity="end|center_vertical"
+            android:text="@string/widget_preview_risk" />
+    </RelativeLayout>
 </LinearLayout>
