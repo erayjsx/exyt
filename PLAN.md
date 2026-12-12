@@ -1,6 +1,6 @@
 # Exit Plan: proje ve kod planı
 
-**Yayın ve başvuru** — [exyt v1.2.3 final demo videosu ve Superteam başvuru planı](docs/FINAL_DEMO_PLAN.md) · 13 Aralık 2026
+**Yayın ve başvuru** — [exyt v1.2.4 final demo videosu ve Superteam başvuru planı](docs/FINAL_DEMO_PLAN.md) · 13 Aralık 2026
 
 Son güncelleme: 10 Aralık 2026
 

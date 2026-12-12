@@ -1,6 +1,6 @@
-# exyt v1.2.3 · Demo ve Superteam başvurusu
+# exyt v1.2.4 · Demo ve Superteam başvurusu
 
-13 Aralık 2026 · [İlan](https://superteam.fun/earn/listing/long-tail-seeker-mobile-apps-with-coingecko-data) · [İmzalı sürüm](https://github.com/erayjsx/exyt/releases/tag/v1.2.3) · [YouTube](https://youtu.be/_y6QAxoTxCY) · [Kurgu kaynakları](../tools/remotion/README.md)
+13 Aralık 2026 · [İlan](https://superteam.fun/earn/listing/long-tail-seeker-mobile-apps-with-coingecko-data) · [İmzalı sürüm](https://github.com/erayjsx/exyt/releases/tag/v1.2.4) · [YouTube](https://youtu.be/_y6QAxoTxCY) · [Kurgu kaynakları](../tools/remotion/README.md)
 
 ## Tamamlanan işler
 

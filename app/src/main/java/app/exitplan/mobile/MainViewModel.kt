@@ -12,6 +12,7 @@ import app.exitplan.mobile.data.WalletSignInProof
 import com.solanamobile.seekerconnect.DappIdentity
 import com.solanamobile.seekerconnect.SeekerConnect
 import com.solanamobile.seekerconnect.SeekerConnectConfig
+import com.solanamobile.seekerconnect.SeekerConnectPresenter
 import com.solanamobile.seekerconnect.SeekerConnectException
 import com.solanamobile.seekerconnect.SeekerSignInPayload
 import com.solanamobile.seekerconnect.android.MwaSeekerLink
@@ -43,9 +44,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             identity = DappIdentity("exyt", EXYT_IDENTITY_URI, "exyt.png"),
             chain = "solana:mainnet",
         ),
-        MwaSeekerLink(application),
+        WalletLink(MwaSeekerLink(application)),
         SharedPreferencesAuthorizationCache(application),
-        dialogs,
+        object : SeekerConnectPresenter by dialogs {
+            override fun interactionFailed(error: SeekerConnectException) {
+                // Authorization failure does not establish whether a prompt was shown.
+                if (error.code != SeekerConnectException.Code.AUTHORIZATION_DECLINED) {
+                    dialogs.interactionFailed(error)
+                }
+            }
+        },
     )
 
     private val _uiState = MutableStateFlow(WalletUiState())
@@ -92,6 +100,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 signatureBase64 = Base64.encodeToString(result.signature, Base64.NO_WRAP),
             )
         } catch (error: SeekerConnectException) {
+            if (error.code == SeekerConnectException.Code.AUTHORIZATION_DECLINED) {
+                throw IllegalStateException("Wallet authorization failed. Reconnect your wallet and try again.", error)
+            }
             if (error.code.name == "CANCELLED") throw IllegalStateException("Wallet verification canceled.")
             throw error
         } finally {
