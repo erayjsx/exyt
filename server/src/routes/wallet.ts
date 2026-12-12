@@ -9,7 +9,7 @@ import {
   resolveAddressForSkrDomain,
   resolveSkrDomainStrict,
 } from '../services/solana.ts';
-import { createWalletChallenge, getAuthenticatedWallet, isWalletAuthConfigured, verifyWalletChallenge } from '../services/wallet-auth.ts';
+import { createWalletChallenge, getAuthenticatedWallet, isWalletAuthConfigured, verifyWalletChallenge, walletDomain } from '../services/wallet-auth.ts';
 import { readJson, type ApiEnv } from './context.ts';
 
 function deviceKey(value: unknown) {
@@ -27,20 +27,24 @@ walletRoutes.use('/auth/*', async (c, next) => {
 
 walletRoutes.post('/auth/challenge', async (c) => {
   const { owner } = await readJson(c);
-  const challenge = createWalletChallenge(owner);
+  const domain = walletDomain(c.req.url);
+  if (!domain) return c.json({ error: 'Unsupported wallet domain' }, 400);
+  const challenge = createWalletChallenge(owner, Date.now(), domain);
   if (!challenge) return c.json({ error: 'Valid wallet address is required' }, 400);
   return c.json(challenge);
 });
 
 walletRoutes.post('/auth/verify', async (c) => {
-  const session = await verifyWalletChallenge(c.env.store, await readJson(c));
+  const domain = walletDomain(c.req.url);
+  if (!domain) return c.json({ error: 'Unsupported wallet domain' }, 400);
+  const session = await verifyWalletChallenge(c.env.store, await readJson(c), Date.now(), domain);
   if (!session) return c.json({ error: 'Wallet signature is invalid, expired, or already used' }, 401);
   return c.json(session);
 });
 
 function requireWallet(c: Context<ApiEnv>, owner: string) {
   if (!isWalletAuthConfigured()) return c.json({ error: 'Wallet verification is unavailable' }, 503);
-  const wallet = getAuthenticatedWallet(c.req.header('Authorization'));
+  const wallet = getAuthenticatedWallet(c.req.header('Authorization'), c.req.url);
   if (!wallet) return c.json({ error: 'Verify your wallet to continue' }, 401);
   if (wallet !== owner) return c.json({ error: 'Wallet does not match the verified account' }, 403);
 }

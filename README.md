@@ -2,23 +2,27 @@
 
 **Know your real exit before liquidity fades.**
 
-[Download signed APK](https://github.com/erayjsx/exyt/releases/download/v1.2.5/app-release.apk) · [Watch on YouTube (40s)](https://youtu.be/_y6QAxoTxCY) · [Project site](https://exyt-api.erayjs.workers.dev/) · [Release notes](https://github.com/erayjsx/exyt/releases/tag/v1.2.5)
+[Download signed APK](https://github.com/erayjsx/exyt/releases/download/v1.2.6/app-release.apk) · [Watch on YouTube (40s)](https://youtu.be/_y6QAxoTxCY) · [Project site](https://exyt.erayjs.com/) · [Release notes](https://github.com/erayjsx/exyt/releases/tag/v1.2.6)
 
 exyt compares the spot value of your Solana tokens with the estimated USDC you could receive by selling them. Choose a sale size, monitor liquidity and review the latest order before signing. No server-side automatic sales.
 
 ## Try it on Android
 
 1. Install the release APK and connect an MWA-compatible wallet. An unfunded wallet works for verification.
-2. Open **Profile → Verify wallet** and approve the sign-in message for `exyt-api.erayjs.workers.dev`. This unlocks private alerts and plans. No funds move.
+2. Open **Profile → Verify wallet** and approve the sign-in message for `exyt.erayjs.com`. This unlocks private alerts and plans. No funds move.
 3. Choose **Explore demo wallet** from onboarding or switch wallets. Compare 10%, 25%, 50% and 100% of SAMO. Demo balances, SKR benefits, threshold events and sales are simulated. Quotes use market data and the chart uses measured snapshots for the original demo balance. Refresh to reset demo holdings.
 4. For real alerts, switch back to your wallet, enable notifications and save a plan. A notification opens the sale review or alerts tab. Live swaps use **mainnet** and require a separate wallet approval.
 
-- **Live API:** `https://exyt-api.erayjs.workers.dev` (`GET /health`)
+- **Live API:** `https://exyt.erayjs.com/api` (`GET /health`)
 - **Platform:** Native Android (Kotlin + Jetpack Compose + Material 3)
 - **Backend:** Cloudflare Workers + Hono + TypeScript + Durable Objects (SQLite) + 5-minute Cron Trigger
 - **Package ID:** `app.exitplan.mobile`
 
 ---
+
+## Wallet domain compatibility
+
+v1.2.6 uses `exyt.erayjs.com` for wallet identity and `https://exyt.erayjs.com/api` for requests. Solflare sign-in was verified on a physical Android phone with the signed v1.2.6 APK. Older builds and the recorded walkthrough use `exyt-api.erayjs.workers.dev`. The two hosts share plans and notification registrations. Each host verifies its own sign-in challenges and sessions.
 
 ## Try the phone features without funds
 
@@ -72,7 +76,7 @@ In the recorded demo, the SAMO balance was worth **$7,713.22** at spot. A quote 
 ```mermaid
 flowchart LR
     App["Android App (Kotlin + Compose)\nSeeker Connect · MWA · SIWS · FCM"]
-    Worker["Cloudflare Worker (Hono + TS)\nexyt-api.erayjs.workers.dev"]
+    Worker["Cloudflare Worker (Hono + TS)\nexyt.erayjs.com"]
     DO["Durable Object (SQLite)\nPlans · Alerts · Devices · Cost History"]
     Cron["Cloudflare Cron (*/5 min)\nWatcher & Rule Engine"]
     CG["CoinGecko Pro Onchain API\nPrices · Pools · Holders · Security"]
@@ -104,7 +108,7 @@ flowchart LR
   - `src/services/` — CoinGecko Pro, Jupiter Swap v2, Solana RPC + SGT, SIWS auth, FCM HTTP v1
   - `src/domain/` — Exit ladder math, rule evaluation, 5-minute watcher
   - `src/storage/` — Durable Object SQLite persistence (`PlanStorage`)
-  - `test/` — 35 automated unit and integration tests
+  - `test/` — 36 automated unit and integration tests
 
 ---
 
@@ -138,7 +142,7 @@ See [server/README.md](server/README.md) for full backend & cron testing instruc
 ### 2. Android App (`app/`)
 
 - Optional Firebase push config: place your `google-services.json` at `app/google-services.json` (gitignored; debug builds still compile without it).
-- By default, both debug and release builds connect to `https://exyt-api.erayjs.workers.dev`. You can override the API URL at build time (`-PapiBaseUrl=http://10.0.2.2:3000`) or in debug builds inside **Profile → Backend API**.
+- By default, both debug and release builds connect to `https://exyt.erayjs.com/api`. You can override the API URL at build time (`-PapiBaseUrl=http://10.0.2.2:3000`) or in debug builds inside **Profile → Backend API**.
 
 Run Android unit tests, lint and build the debug APK from the repository root.
 
@@ -180,10 +184,10 @@ On a physical Android 15 phone, the v1.2.0 widget loaded five demo quotes, refre
 
 The [40-second Android walkthrough](https://youtu.be/_y6QAxoTxCY) combines emulator footage with redacted exyt screens from a physical Android phone. At 0:08, the phone shows the sign-in flow and verified status after signing in Solflare with v1.2.2. At 0:16, the walkthrough switches to demo holdings. At 0:30, a Firebase test notification opens a simulated sale of 25% of the SAMO balance. No market trigger or mainnet trade occurs.
 
-[Direct MP4](https://exyt-api.erayjs.workers.dev/exyt-demo.mp4) · [English captions](https://exyt-api.erayjs.workers.dev/exyt.en.vtt) · [Video production notes](tools/remotion/README.md)
+[Direct MP4](https://exyt.erayjs.com/exyt-demo.mp4) · [English captions](https://exyt.erayjs.com/exyt.en.vtt) · [Video production notes](tools/remotion/README.md)
 
-The [Android identity file](https://exyt-api.erayjs.workers.dev/.well-known/assetlinks.json) must match the signing certificate. If you fork the app, configure your own domain in Android and the Worker, replace the certificate fingerprint and publish the matching assets.
+The [Android identity file](https://exyt.erayjs.com/.well-known/assetlinks.json) must match the signing certificate. If you fork the app, configure your own domain in Android and the Worker, replace the certificate fingerprint and publish the matching assets.
 
 ## Built Since December 1, 2026
 
-All Android Jetpack Compose screens, MWA / SIWS / SGT wallet integration, FCM lock-screen alert pipeline, Cloudflare Workers + Durable Objects SQLite backend, CoinGecko Pro onchain data pipeline, and test suites (35 backend tests and 23 Android unit tests) were built fresh for the December 2026 Superteam Long Tail track.
+All Android Jetpack Compose screens, MWA / SIWS / SGT wallet integration, FCM lock-screen alert pipeline, Cloudflare Workers + Durable Objects SQLite backend, CoinGecko Pro onchain data pipeline, and test suites (36 backend tests and 24 Android unit tests) were built fresh for the December 2026 Superteam Long Tail track.

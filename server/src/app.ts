@@ -28,15 +28,20 @@ app.onError((error, c) => {
 });
 app.notFound((c) => c.json({ error: 'Not found' }, 404));
 
-app.get('/health', async (c) => c.json({
+const api = new Hono<ApiEnv>();
+api.get('/health', async (c) => c.json({
   ok: true,
   coingeckoPlan: config.coingeckoPlan,
   fcmConfigured: isFcmConfigured(),
   armedPlans: (await c.env.store.listArmedPlans()).length,
 }));
 
-app.route('/', portfolioRoutes);
-app.route('/', walletRoutes);
-app.route('/', swapRoutes);
-app.route('/', adminRoutes);
-app.route('/', previewRoutes);
+api.route('/', portfolioRoutes);
+api.route('/', walletRoutes);
+api.route('/', swapRoutes);
+api.route('/', adminRoutes);
+api.route('/', previewRoutes);
+
+// Older APKs call the same endpoints without the /api prefix.
+app.route('/api', api);
+app.route('/', api);

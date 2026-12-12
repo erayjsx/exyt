@@ -1,6 +1,8 @@
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "exyt-api",
+  "workers_dev": true,
+  "routes": [{ "pattern": "exyt.erayjs.com", "custom_domain": true }],
   "assets": { "directory": "./public" },
   "main": "src/index.ts",
   "compatibility_date": "2026-12-10",

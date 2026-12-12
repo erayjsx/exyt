@@ -736,7 +736,7 @@ fun BackendUrlSheet(
                 },
                 singleLine = true,
                 shape = ExitPlanShapes.Card,
-                placeholder = { Text("https://exyt-api.erayjs.workers.dev", color = ExitPlanColors.TextMuted) },
+                placeholder = { Text("https://exyt.erayjs.com/api", color = ExitPlanColors.TextMuted) },
                 colors = TextFieldDefaults.colors(
                     focusedTextColor = ExitPlanColors.TextPrimary,
                     unfocusedTextColor = ExitPlanColors.TextPrimary,

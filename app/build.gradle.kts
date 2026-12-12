@@ -40,11 +40,11 @@ android {
         applicationId = "app.exitplan.mobile"
         minSdk = 26
         targetSdk = 37
-        versionCode = 8
-        versionName = "1.2.5"
+        versionCode = 9
+        versionName = "1.2.6"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        val debugApiUrl = (project.findProperty("apiBaseUrl") as String?) ?: "https://exyt-api.erayjs.workers.dev"
+        val debugApiUrl = (project.findProperty("apiBaseUrl") as String?) ?: "https://exyt.erayjs.com/api"
         buildConfigField("String", "API_BASE_URL", "\"$debugApiUrl\"")
     }
 
@@ -66,7 +66,7 @@ android {
             if (hasReleaseSigning) {
                 signingConfig = signingConfigs.getByName("release")
             }
-            val releaseApiUrl = (project.findProperty("releaseApiBaseUrl") as String?) ?: "https://exyt-api.erayjs.workers.dev"
+            val releaseApiUrl = (project.findProperty("releaseApiBaseUrl") as String?) ?: "https://exyt.erayjs.com/api"
             buildConfigField("String", "API_BASE_URL", "\"$releaseApiUrl\"")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),

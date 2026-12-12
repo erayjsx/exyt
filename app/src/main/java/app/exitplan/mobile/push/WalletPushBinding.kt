@@ -1,6 +1,7 @@
 package app.exitplan.mobile.push
 
 import android.app.NotificationManager
+import app.exitplan.mobile.data.migrateBackend
 import android.content.Context
 import androidx.core.content.edit
 import java.security.MessageDigest
@@ -20,7 +21,10 @@ internal class WalletPushBinding(context: Context) {
     fun select(owner: String?, url: String) {
         val previous = prefs.getString("owner", null)
         val backend = prefs.getString("url", null)
-        if (owner == previous && backend == url) return
+        if (owner == previous && backend != null && migrateBackend(backend) == url) {
+            if (backend != url) prefs.edit { putString("url", url) }
+            return
+        }
         val oldKey = prefs.getString("key", null)
         prefs.edit {
             if (previous != null && oldKey != null && backend != null) {
@@ -42,7 +46,7 @@ internal class WalletPushBinding(context: Context) {
 
     suspend fun flush(url: String, revoke: suspend (String, String) -> Unit) {
         for ((name, value) in prefs.all) {
-            if (!name.startsWith("revoke:") || value !is String || value.substringBefore('\n') != url) continue
+            if (!name.startsWith("revoke:") || value !is String || migrateBackend(value.substringBefore('\n')) != url) continue
             revoke(value.substringAfter('\n'), name.removePrefix("revoke:"))
             prefs.edit { remove(name) }
         }

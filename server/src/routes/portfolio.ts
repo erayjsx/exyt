@@ -116,7 +116,7 @@ async function handlePositions(c: Context<ApiEnv>) {
     return c.json({ error: 'Valid ?owner= Solana address is required' }, 400);
   }
 
-  const verified = getAuthenticatedWallet(c.req.header('Authorization')) === owner;
+  const verified = getAuthenticatedWallet(c.req.header('Authorization'), c.req.url) === owner;
   const [tokens, hasSgt, skrDomain, usdcPrice, plans, ownerAlerts] = await Promise.all([
     getWalletTokens(owner),
     checkHasSgt(owner),
@@ -243,7 +243,7 @@ async function handleTokenDetail(c: Context<ApiEnv, '/token/:mint'>) {
   const mint = c.req.param('mint');
   const owner = c.req.query('owner') || '';
   const isDemo = c.req.query('demo') === '1' && !owner;
-  const verified = !!owner && getAuthenticatedWallet(c.req.header('Authorization')) === owner;
+  const verified = !!owner && getAuthenticatedWallet(c.req.header('Authorization'), c.req.url) === owner;
   if (!isValidSolanaAddress(mint)) {
     return c.json({ error: 'Invalid token mint address' }, 400);
   }

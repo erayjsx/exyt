@@ -28,7 +28,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 
-const val EXYT_IDENTITY_URI = "https://exyt-api.erayjs.workers.dev"
+const val EXYT_IDENTITY_URI = "https://exyt.erayjs.com"
 
 data class WalletSignInProof(val signedMessageBase64: String, val signatureBase64: String)
 typealias WalletSignIn = suspend (SeekerSignInPayload) -> WalletSignInProof

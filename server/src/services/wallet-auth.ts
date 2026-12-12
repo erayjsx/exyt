@@ -4,7 +4,16 @@ import { verifySignIn } from '@solana/wallet-standard-util';
 import { config } from '../config.ts';
 import type { PlanStore } from '../storage/plans.ts';
 
-const DOMAIN = 'exyt-api.erayjs.workers.dev';
+const DOMAIN = 'exyt.erayjs.com';
+const LEGACY = 'exyt-api.erayjs.workers.dev';
+type WalletDomain = typeof DOMAIN | typeof LEGACY;
+
+export function walletDomain(url: string): WalletDomain | null {
+  const { origin, hostname } = new URL(url);
+  if (origin === 'https://' + LEGACY) return LEGACY;
+  if (origin === 'https://' + DOMAIN || hostname === 'localhost' || hostname === '127.0.0.1') return DOMAIN;
+  return null;
+}
 const CHALLENGE_TTL_MS = 5 * 60_000;
 const SESSION_TTL_MS = 30 * 60_000;
 const encoder = getAddressEncoder();
@@ -12,7 +21,7 @@ const encoder = getAddressEncoder();
 type ChallengePayload = Parameters<typeof verifySignIn>[0] & { address: Address; nonce: string };
 type TokenClaims =
   | { purpose: 'challenge'; payload: ChallengePayload; expiresAt: number }
-  | { purpose: 'session'; owner: Address; expiresAt: number };
+  | { purpose: 'session'; domain?: WalletDomain; owner: Address; expiresAt: number };
 
 export function isWalletAuthConfigured() {
   return Buffer.byteLength(config.authSecret) >= 32;
@@ -44,7 +53,7 @@ function readToken<Purpose extends TokenClaims['purpose']>(token: unknown, purpo
   }
 }
 
-export function createWalletChallenge(owner: unknown, now = Date.now()) {
+export function createWalletChallenge(owner: unknown, now = Date.now(), domain: WalletDomain = DOMAIN) {
   if (typeof owner !== 'string') return null;
   let wallet;
   try {
@@ -56,8 +65,8 @@ export function createWalletChallenge(owner: unknown, now = Date.now()) {
   const expiresAt = now + CHALLENGE_TTL_MS;
   const payload = {
     address: wallet,
-    domain: DOMAIN,
-    uri: `https://${DOMAIN}`,
+    domain,
+    uri: `https://${domain}`,
     statement: 'Sign in to exyt to manage your exit plans and notifications.',
     version: '1',
     chainId: 'solana:mainnet',
@@ -73,12 +82,13 @@ export async function verifyWalletChallenge(
   store: Pick<PlanStore, 'consumeAuthNonce'>,
   body: Record<string, unknown>,
   now = Date.now(),
+  domain: WalletDomain = DOMAIN,
 ) {
   const claims = readToken(body.challenge, 'challenge', now);
   if (!claims || typeof body.signature !== 'string' || typeof body.signedMessage !== 'string') return null;
 
   const { payload, expiresAt } = claims;
-  if (payload.domain !== DOMAIN || payload.uri !== `https://${DOMAIN}`) return null;
+  if (payload.domain !== domain || payload.uri !== `https://${domain}`) return null;
   const signature = Buffer.from(body.signature, 'base64');
   const signedMessage = Buffer.from(body.signedMessage, 'base64');
   if (signature.length !== 64 || signedMessage.length === 0 || signedMessage.length > 2048) return null;
@@ -92,12 +102,14 @@ export async function verifyWalletChallenge(
 
   const sessionExpiry = now + SESSION_TTL_MS;
   return {
-    token: issueToken({ purpose: 'session', owner: payload.address, expiresAt: sessionExpiry }),
+    token: issueToken({ purpose: 'session', domain, owner: payload.address, expiresAt: sessionExpiry }),
     expiresAt: sessionExpiry,
   };
 }
 
-export function getAuthenticatedWallet(authorization?: string, now = Date.now()) {
+export function getAuthenticatedWallet(authorization: string | undefined, url: string, now = Date.now()) {
   const token = /^Bearer (\S+)$/i.exec(authorization ?? '')?.[1];
-  return readToken(token, 'session', now)?.owner ?? null;
+  const session = readToken(token, 'session', now);
+  // Sessions issued before the migration were valid only on workers.dev.
+  return session && (session.domain ?? LEGACY) === walletDomain(url) ? session.owner : null;
 }

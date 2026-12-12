@@ -54,8 +54,8 @@ test('SIWS proves wallet ownership once and protects plan and device writes', as
   const issued = await request('/auth/challenge', 'POST', { owner: wallet.owner });
   assert.equal(issued.status, 200);
   const challenge = await issued.json<Challenge>();
-  assert.equal(challenge.payload.uri, 'https://exyt-api.erayjs.workers.dev');
-  assert.equal(challenge.payload.domain, 'exyt-api.erayjs.workers.dev');
+  assert.equal(challenge.payload.uri, 'https://exyt.erayjs.com');
+  assert.equal(challenge.payload.domain, 'exyt.erayjs.com');
   const wrongProof = makeProof(otherWallet, challenge);
   assert.equal((await request('/auth/verify', 'POST', wrongProof)).status, 401);
 
@@ -155,4 +155,35 @@ test('signed plan, watcher, alert inbox, cooldown and device revocation work tog
   await app.request('/devices/revoke', { method: 'POST', body: JSON.stringify({ owner, deviceKey }) }, { store });
   assert.equal((await runWatcherTick(store, { nowMs: nowMs + 3600001, sendPushFn })).triggered, 1);
   assert.equal(messages.length, 1);
+});
+
+test('legacy and v1.2.6 use separate SIWS origins with the same wallet store', async t => {
+  config.authSecret = 'fixture-auth-secret-for-wallet-verification';
+  const directory = mkdtempSync(join(tmpdir(), 'exyt-domains-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const store = new PlansStore(new FilePlanStorage(directory));
+  const wallet = testWallet();
+  const legacy = 'https://exyt-api.erayjs.workers.dev';
+  const current = 'https://exyt.erayjs.com/api';
+  const post = (url: string, data: unknown) => app.request(url, {
+    method: 'POST', body: JSON.stringify(data), headers: { 'Content-Type': 'application/json' },
+  }, { store });
+  const owner = wallet.owner;
+  assert.equal((await post('https://other.example/api/auth/challenge', { owner })).status, 400);
+  for (const [base, other] of [[current, legacy], [legacy, current]]) {
+    const response = await post(base + '/auth/challenge', { owner });
+    assert.equal(response.status, 200);
+    const challenge = await response.json<Challenge>();
+    assert.equal(challenge.payload.uri, new URL(base).origin);
+    assert.equal(challenge.payload.domain, new URL(base).hostname);
+    const proof = makeProof(wallet, challenge);
+    assert.equal((await post(other + '/auth/verify', proof)).status, 401);
+    const session = await post(base + '/auth/verify', proof);
+    assert.equal(session.status, 200);
+    const { token } = await session.json<{ token: string }>();
+    const inbox = (url: string) => app.request(url + '/alerts?owner=' + owner,
+      { headers: { Authorization: 'Bearer ' + token } }, { store });
+    assert.equal((await inbox(base)).status, 200);
+    assert.equal((await inbox(other)).status, 401);
+  }
 });
