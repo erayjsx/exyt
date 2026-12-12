@@ -29,6 +29,16 @@ class WidgetTest {
         assertTrue(summary.cost.isEmpty())
     }
 
+    @Test fun partialSpotDataNeverProducesAnAggregateCost() {
+        val other = quoted.copy(mint = "other", coinGeckoValueUsd = 0.0, exitProceedsUsd = 10.0)
+        val summary = summarize(payload.copy(positions = listOf(quoted, other)))
+        assertEquals("$1,123.29", summary.amount)
+        assertEquals("2/28 quoted", summary.coverage)
+        assertTrue(summary.spot.isEmpty() && summary.cost.isEmpty())
+        assertNull(summary.proceedsPermille)
+        assertEquals("Spot unavailable", summary.risk)
+    }
+
     @Test fun missingDataIsDistinctFromAnEmptyWallet() {
         val missing = summarize(payload.copy(positions = listOf(unavailable)))
         assertEquals("No quotes", missing.amount)

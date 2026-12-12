@@ -6,4 +6,6 @@
     <string name="widget_wait">Updating…</string>
     <string name="widget_refresh">Refresh quotes</string>
     <string name="widget_spot_source">%1$s, price data by CoinGecko</string>
+    <string name="widget_source">Data powered by</string>
+    <string name="widget_source_description">Data powered by CoinGecko</string>
 </resources>

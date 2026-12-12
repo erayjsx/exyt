@@ -10,7 +10,8 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
+import androidx.core.net.toUri
+import androidx.core.content.edit
 import android.view.View
 import android.widget.RemoteViews
 import app.exitplan.mobile.MainActivity
@@ -31,7 +32,7 @@ class ExitWidget : AppWidgetProvider() {
 
     override fun onDisabled(context: Context) {
         context.getSystemService(JobScheduler::class.java).cancel(JOB)
-        prefs(context).edit().clear().apply()
+        prefs(context).edit { clear() }
     }
 
     companion object {
@@ -48,7 +49,7 @@ class ExitWidget : AppWidgetProvider() {
         }
 
         fun select(context: Context, wallet: String?) {
-            prefs(context).edit().putString("owner", wallet).apply()
+            prefs(context).edit { putString("owner", wallet) }
             render(context, wallet, null, "Updating…")
             schedule(context)
         }
@@ -69,8 +70,10 @@ class ExitWidget : AppWidgetProvider() {
             views.setOnClickPendingIntent(R.id.widget_panel, PendingIntent.getActivity(context, JOB, launch, flags))
             val refresh = Intent(context, ExitWidget::class.java).setAction(REFRESH)
             views.setOnClickPendingIntent(R.id.widget_refresh, PendingIntent.getBroadcast(context, JOB, refresh, flags))
-            val link = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.coingecko.com/en/api"))
-            views.setOnClickPendingIntent(R.id.widget_spot, PendingIntent.getActivity(context, JOB + 1, link, flags))
+            val link = Intent(Intent.ACTION_VIEW, "https://www.coingecko.com/en/api".toUri())
+            val source = PendingIntent.getActivity(context, JOB + 1, link, flags)
+            views.setOnClickPendingIntent(R.id.widget_source, source)
+            views.setOnClickPendingIntent(R.id.widget_spot, source)
             val summary = response?.let(::summarize)
             views.setTextViewText(R.id.widget_scope, context.getString(if (wallet == null) R.string.widget_demo_title else R.string.widget_title))
             views.setTextViewText(R.id.widget_amount, summary?.amount ?: status)

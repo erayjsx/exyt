@@ -1,6 +1,6 @@
-# exyt v1.2.4 · Demo ve Superteam başvurusu
+# exyt v1.2.5 · Demo ve Superteam başvurusu
 
-13 Aralık 2026 · [İlan](https://superteam.fun/earn/listing/long-tail-seeker-mobile-apps-with-coingecko-data) · [İmzalı sürüm](https://github.com/erayjsx/exyt/releases/tag/v1.2.4) · [YouTube](https://youtu.be/_y6QAxoTxCY) · [Kurgu kaynakları](../tools/remotion/README.md)
+13 Aralık 2026 · [İlan](https://superteam.fun/earn/listing/long-tail-seeker-mobile-apps-with-coingecko-data) · [İmzalı sürüm](https://github.com/erayjsx/exyt/releases/tag/v1.2.5) · [YouTube](https://youtu.be/_y6QAxoTxCY) · [Kurgu kaynakları](../tools/remotion/README.md)
 
 ## Tamamlanan işler
 
@@ -24,11 +24,11 @@
 
 Farklı oturumlarda teklifler değişebilir. Test bildirimi sabit bir örnek içerir. Piyasa eşiği tetiklenmedi ve gerçek satış yapılmadı.
 
-## Başvuru için kalanlar
+## Başvuru kontrol listesi
 
 - [x] [YouTube videosu](https://youtu.be/_y6QAxoTxCY) README’ye, proje sitesine ve İngilizce başvuru taslağına eklendi.
 - [x] Widget’taki CoinGecko simgesinin API sayfasına bağlandığı doğrulandı.
-- [ ] [Kaynak gösterimi rehberindeki](https://brand.coingecko.com/resources/attribution-guide) logo yanı metni v1.2.2 widget’ında görünmüyor. Yeni sürümde “Data powered by” ifadesini simgenin yanına yerleştir.
+- [x] Widget’ta [kaynak gösterimi rehberine](https://brand.coingecko.com/resources/attribution-guide) göre “Data powered by” metni ve bağlantılı CoinGecko simgesi yan yana gösteriliyor.
 - [ ] Başvuru öncesi süreyi, katılım koşullarını ve projenin yalnızca Seeker Mobile Apps kategorisine girdiğini doğrula.
 - [ ] Kullanıcı onayıyla Superteam formunu gönder ve başvuru bağlantısını kaydet.
 - [ ] İsteğe bağlı X paylaşımı için ayrıca onay al.

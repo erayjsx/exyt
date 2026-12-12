@@ -2,7 +2,7 @@
 
 **Know your real exit before liquidity fades.**
 
-[Download signed APK](https://github.com/erayjsx/exyt/releases/download/v1.2.4/app-release.apk) · [Watch on YouTube (40s)](https://youtu.be/_y6QAxoTxCY) · [Project site](https://exyt-api.erayjs.workers.dev/) · [Release notes](https://github.com/erayjsx/exyt/releases/tag/v1.2.4)
+[Download signed APK](https://github.com/erayjsx/exyt/releases/download/v1.2.5/app-release.apk) · [Watch on YouTube (40s)](https://youtu.be/_y6QAxoTxCY) · [Project site](https://exyt-api.erayjs.workers.dev/) · [Release notes](https://github.com/erayjsx/exyt/releases/tag/v1.2.5)
 
 exyt compares the spot value of your Solana tokens with the estimated USDC you could receive by selling them. Choose a sale size, monitor liquidity and review the latest order before signing. No server-side automatic sales.
 
@@ -23,7 +23,7 @@ exyt compares the spot value of your Solana tokens with the estimated USDC you c
 ## Try the phone features without funds
 
 - **Profile → Test push delivery** sends a fixed sample through the live Worker and Firebase to this installation. Allow notifications. Tap the notification to open a simulated 25% SAMO sale. The preview does not save the device token or create a plan. Delivery is rate limited to two requests per minute per device and IP.
-- **Profile → Add home screen widget** requests a 4×2 widget. If your launcher blocks pinning or no widget appears, long press the home screen and select **Widgets → exyt**. The widget starts with demo balances. It shows the USD exit estimate, spot comparison, quote coverage, largest exit cost and fetch time. Tap the refresh icon for another snapshot or the spot price to visit CoinGecko. Android schedules background updates about every 30 minutes and can defer them.
+- **Profile → Add home screen widget** requests a 4×2 widget. If your launcher blocks pinning or no widget appears, long press the home screen and select **Widgets → exyt**. The widget starts with demo balances. It shows the USD exit estimate, spot comparison, quote coverage, largest exit cost and fetch time. Tap the refresh icon for another snapshot or the linked CoinGecko logo to visit the data source. If any quoted position lacks a spot price, the widget keeps the proceeds estimate and hides the incomplete comparison. Android schedules background updates about every 30 minutes and can defer them.
 - **Profile → Show my balances on widget** opts all installed exyt widgets into the connected wallet. Anyone who can see your home screen can see these estimates. Select **Hide balances on widget** or disconnect to return to demo mode. No wallet session or plan data is sent by the widget.
 
 ## Why exyt?
@@ -186,4 +186,4 @@ The [Android identity file](https://exyt-api.erayjs.workers.dev/.well-known/asse
 
 ## Built Since December 1, 2026
 
-All Android Jetpack Compose screens, MWA / SIWS / SGT wallet integration, FCM lock-screen alert pipeline, Cloudflare Workers + Durable Objects SQLite backend, CoinGecko Pro onchain data pipeline, and test suites (35 backend tests and 22 Android unit tests) were built fresh for the December 2026 Superteam Long Tail track.
+All Android Jetpack Compose screens, MWA / SIWS / SGT wallet integration, FCM lock-screen alert pipeline, Cloudflare Workers + Durable Objects SQLite backend, CoinGecko Pro onchain data pipeline, and test suites (35 backend tests and 23 Android unit tests) were built fresh for the December 2026 Superteam Long Tail track.

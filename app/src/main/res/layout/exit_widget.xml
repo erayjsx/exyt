@@ -9,8 +9,8 @@
     <!-- These sample values are only visible in the launcher picker. -->
     <RelativeLayout
         android:layout_width="match_parent"
-        android:layout_height="36dp"
-        android:layout_weight="1">
+        android:layout_height="29dp"
+        android:layout_weight="0.8">
         <ImageView
             android:id="@+id/widget_mark"
             android:layout_width="18dp"
@@ -50,7 +50,7 @@
         android:id="@+id/widget_amount"
         style="@style/WidgetLine"
         android:layout_width="match_parent"
-        android:layout_height="36dp"
+        android:layout_height="32dp"
         android:layout_weight="0.55"
         android:autoSizeTextType="uniform"
         android:autoSizeMinTextSize="14sp"
@@ -63,7 +63,7 @@
 
     <FrameLayout
         android:layout_width="match_parent"
-        android:layout_height="12dp"
+        android:layout_height="9dp"
         android:layout_weight="0.5">
         <ProgressBar
             android:id="@+id/widget_split"
@@ -78,35 +78,41 @@
             android:progress="939" />
     </FrameLayout>
 
-    <RelativeLayout
+    <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="23dp"
-        android:layout_weight="0.3">
-        <TextView
-            android:id="@+id/widget_cost"
-            style="@style/WidgetLine"
-            android:layout_width="wrap_content"
-            android:layout_alignParentEnd="true"
-            android:text="@string/widget_preview_cost"
-            android:textSize="13sp"
-            android:textColor="#FF996E" />
+        android:layout_height="21dp"
+        android:orientation="horizontal"
+        android:baselineAligned="false">
         <TextView
             android:id="@+id/widget_spot"
             style="@style/WidgetLine"
-            android:layout_width="match_parent"
-            android:layout_toStartOf="@id/widget_cost"
-            android:drawableStart="@drawable/widget_coin"
-            android:drawablePadding="5dp"
+            android:layout_width="0dp"
+            android:layout_weight="0.45"
             android:layout_marginEnd="6dp"
             android:text="@string/widget_preview_spot"
-            android:textSize="13sp"
+            android:autoSizeTextType="uniform"
+            android:autoSizeMinTextSize="10sp"
+            android:autoSizeMaxTextSize="13sp"
+            android:autoSizeStepGranularity="1sp"
             android:textColor="#E7E7EB" />
-    </RelativeLayout>
+        <TextView
+            android:id="@+id/widget_cost"
+            style="@style/WidgetLine"
+            android:layout_width="0dp"
+            android:layout_weight="0.55"
+            android:gravity="end|center_vertical"
+            android:text="@string/widget_preview_cost"
+            android:autoSizeTextType="uniform"
+            android:autoSizeMinTextSize="10sp"
+            android:autoSizeMaxTextSize="13sp"
+            android:autoSizeStepGranularity="1sp"
+            android:textColor="#FF996E" />
+    </LinearLayout>
 
     <RelativeLayout
         android:layout_width="match_parent"
-        android:layout_height="26dp"
-        android:layout_weight="1.15">
+        android:layout_height="18dp"
+        android:layout_weight="0.25">
         <TextView
             android:id="@+id/widget_coverage"
             style="@style/WidgetLine"
@@ -121,4 +127,18 @@
             android:gravity="end|center_vertical"
             android:text="@string/widget_preview_risk" />
     </RelativeLayout>
+
+    <TextView
+        android:id="@+id/widget_source"
+        style="@style/WidgetLine"
+        android:layout_width="wrap_content"
+        android:layout_height="26dp"
+        android:layout_weight="0.7"
+        android:layout_gravity="center_horizontal"
+        android:gravity="center"
+        android:paddingHorizontal="8dp"
+        android:drawableEnd="@drawable/widget_coin"
+        android:drawablePadding="5dp"
+        android:text="@string/widget_source"
+        android:contentDescription="@string/widget_source_description" />
 </LinearLayout>
